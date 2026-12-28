@@ -1,0 +1,85 @@
+{
+  "file_count": 20,
+  "files": {
+    "LICENSE": {
+      "sha256": "9f54745903ba3d97d1e3993e29c845e2dacefd04e21e3ba00b1799f215481475",
+      "size_bytes": 851
+    },
+    "README.md": {
+      "sha256": "19019079f0e0d55dcbc01f2a2335f4ce70102a46d86bd2a5040fa7a08f3f1207",
+      "size_bytes": 4439
+    },
+    "check_output.txt": {
+      "sha256": "03d8dd1d3b191d2958e6aa1795b8aefe7ee59619e2f6071a0ad5fa4445c7e818",
+      "size_bytes": 287
+    },
+    "data/analytic_certs.json": {
+      "sha256": "c79276d683763de15b7f3ca3d7e1fe6a646c2ca3cd08311f2f34c049c3b022d1",
+      "size_bytes": 8482
+    },
+    "data/dislocation_vs_twin_wall.csv": {
+      "sha256": "effc044973f29d34345a844403571cc33fb065d85c5161ea862859b66c565d0c",
+      "size_bytes": 464
+    },
+    "data/interior_mechanisms.csv": {
+      "sha256": "73c2575f70ea4fa01b99144223159241566272991a610c015df0d3e31d49537f",
+      "size_bytes": 1554
+    },
+    "data/polar_screening_scan.csv": {
+      "sha256": "996d2006facfa54ca115190aa6d96154959ea46eb1e0c35823318604b7da4ccf",
+      "size_bytes": 12534
+    },
+    "data/polar_softmode_spectrum.csv": {
+      "sha256": "0080f58ad83677d3c02d0238121e544f6c1cc8634c17f61120926ded1bfcdbaa",
+      "size_bytes": 11475
+    },
+    "data/primary_sources_audit.json": {
+      "sha256": "72b04155fea733dd5be280b501262727b830e8d0898c5af63675d9631efbfc58",
+      "size_bytes": 5189
+    },
+    "data/sc_gl_phase_diagram.csv": {
+      "sha256": "89dc471278e591e9efa181b20c649c6ca6f0eb475807a02a0762990d44b483e6",
+      "size_bytes": 20513
+    },
+    "data/sim_summary.json": {
+      "sha256": "c4751dd13d9dc3e6c59c50b2deaea4b315f4d81a408fbddcbfe4e16281e0b274",
+      "size_bytes": 1118
+    },
+    "data/squid_psf_comparison.csv": {
+      "sha256": "adc9f93dc481abae048909931055b0275c44dca4d9aea1ef13582b8df59fec11",
+      "size_bytes": 573
+    },
+    "data/twin_wall_profiles.csv": {
+      "sha256": "06572c09bb00cf720c088f615cbc6d75bef6dccd3cbc262db0c267f0829f7805",
+      "size_bytes": 82574
+    },
+    "log.md": {
+      "sha256": "83bf2c49001a00662576b53a1c66e1498a69d1619a88091e395b6dd261b9ce6d",
+      "size_bytes": 4868
+    },
+    "proof.md": {
+      "sha256": "9eb8eb56b719798d64801895e37aa61a96717d07a3cfc15f79c8c225546dafb4",
+      "size_bytes": 22175
+    },
+    "src/analytic_audit.py": {
+      "sha256": "2e425879a6001a725d9f309841916d562fad68fc126d7caa3d46afe9bdac969f",
+      "size_bytes": 25769
+    },
+    "src/pc2234_solver.cpp": {
+      "sha256": "19f8dd50366d3b19b836922a60b45a14154171f992b52b2996612c02ec89db7f",
+      "size_bytes": 62129
+    },
+    "trace/events.jsonl": {
+      "sha256": "3e077ebcef35543191728d903f30da7bd7eb110afdf62cc731f3a725d0908cb1",
+      "size_bytes": 36310
+    },
+    "verify.py": {
+      "sha256": "2c641b6f593c351a27741444267c7e9494b8b76be78a77dd086cf09c2bb79dee",
+      "size_bytes": 22234
+    },
+    "verify.sh": {
+      "sha256": "b846d5c9afdb1cac8a9c7c58b91723b95dba559800118bc2d8443136b858b172",
+      "size_bytes": 1025
+    }
+  }
+}

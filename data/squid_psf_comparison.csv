@@ -1,0 +1,7 @@
+geometry,feature_width_um,spacing_um,true_dTc_frac,apparent_FWHM_um,peak_signal_norm,contrast_vs_dom20
+domain_interior_20um,20.0000,0.00,0.100,20.0000,1.00000000e+00,1.00000000e+00
+domain_interior_5um,5.0000,0.00,0.100,5.3200,9.04419295e-01,9.04419295e-01
+single_twin_wall_8nm_10pct,0.0080,0.00,0.100,3.5200,2.12768964e-03,2.12768964e-03
+single_twin_wall_8nm_100pct,0.0080,0.00,1.000,3.5200,2.12768964e-02,2.12768964e-02
+twin_wall_comb_1um,0.0080,1.00,0.100,40.9600,8.00000000e-03,8.00000000e-03
+twin_wall_comb_20um,0.0080,20.00,0.100,43.5200,2.12768964e-03,2.12768964e-03

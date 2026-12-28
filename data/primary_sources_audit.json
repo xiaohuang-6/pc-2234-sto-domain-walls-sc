@@ -1,0 +1,94 @@
+{
+  "checked_by_calculation": [
+    {
+      "arxiv": "1912.01509v2",
+      "checked_items": [
+        "Eq. (4) LST relation and Table I (p. 7): TO1 (1, 11.3), LO1 21.3, LO3 98.1 meV",
+        "Eq. (5) (p. 7) gamma_n = 1.16e-17 cm mixed-unit audit: naive meV^2 cm^3 yields 34.07 meV > LO1 at n=1e20 cm^-3; wavenumber conversion yields 4.34 meV",
+        "Eq. (6) (p. 8) t2g k=0 eigenvalues and 4 meV / 27 meV splittings checked via SymPy with Table I xi=19.3, Delta=-2.2 meV"
+      ],
+      "citation": "M. N. Gastiasoro, J. Ruhman, and R. M. Fernandes, Ann. Phys. 417, 168107 (2020)"
+    },
+    {
+      "arxiv": "1108.0019",
+      "checked_items": [
+        "Table 1 (p. 11) s_ij from c_ij: (3.5173, -0.8495, 7.8740)e-12 m^3/J vs printed (3.52, -0.85, 7.87)",
+        "Table 1 R_ij = s*r_ij: (0.8820, -0.7774, -1.8110)e19 m^-2 vs printed (0.882, -0.777, -1.811)",
+        "Table 1 Q_ij vs s*q_ij discrepancy: calc (0.04584, -0.01351, 0.01913) vs printed (0.051, -0.016, 0.020) m^4/C^2 (-10.1%, -15.6%, -4.3%)",
+        "Table 1 + Eq. (A.5a-b) (p. 54) normalization: a11^sig=0.8198, b11^sig=0.9333, eta^sig=(-2.0947, -0.8488, 5.8599); a12^sig=1.3957 and b12^sig=3.8790 match 1*da12 convention",
+        "Table 1 beta_T / b11^sig mismatch: raw 9.1e26 / 0.93e50 implies Phi0=17.83 pm and c/a-1=5.28e-3 (10x above STO ~5.6e-4); beta_T=9.1e25 gives Phi0=5.64 pm, c/a-1=5.28e-4, xi_11=0.973 nm"
+      ],
+      "citation": "A. N. Morozovska, E. A. Eliseev, M. D. Glinchuk, L.-Q. Chen, and V. Gopalan, Phys. Rev. B 85, 094107 (2012)"
+    },
+    {
+      "arxiv": "2601.13654v1",
+      "checked_items": [
+        "Fig. 3a (p. 6) (110) cross-section twin-wall trace angles arctan(sqrt(2))=54.7356 deg (rounded 55/125 deg) and complement 35.2644 deg (rounded 35/145 deg)"
+      ],
+      "citation": "S. K. Ojha, J. Maity, and S. Middey, arXiv:2601.13654v1 (Jan 2026)"
+    },
+    {
+      "arxiv": "1605.08418v2",
+      "checked_items": [
+        "Dielectric anisotropy eps_a~25000, eps_c~11000 -> LST omega_Eu/omega_A2u = 0.6633, Fang-Howard z0 ratio = 1.1466 (geom) / 1.1157 (avg)",
+        "Scanning SQUID pickup loop 3 um / xi_GL~100 nm PSF contrast of 8 nm wall vs 20 um domain = 0.00213 (<0.003)"
+      ],
+      "citation": "H. Noad et al., Phys. Rev. B 94, 174516 (2016)"
+    },
+    {
+      "arxiv": "2005.00514",
+      "checked_items": [
+        "Methods Eqs. (1)-(3) (pp. 16-18): complex edge-dislocation strain field with lambda1=-5e3 meV^2, lambda2=-2e4 meV^2, omega_T=2 meV reproduced in C++17"
+      ],
+      "citation": "S. Hameed et al., Nature Materials 21, 54 (2022)"
+    }
+  ],
+  "manual_reading_only": [
+    {
+      "arxiv": "1409.2423",
+      "citation": "X. Lin et al., Phys. Rev. B 90, 140508(R) (2014)",
+      "notes": "Read pp. 4-5; confirmed Gastiasoro 2020 [145] accurately cites Lin et al.'s twin-boundary filamentary SC hypothesis for zero resistivity above bulk Tc."
+    },
+    {
+      "arxiv": "1707.01468",
+      "citation": "Y.-Y. Pai et al., Phys. Rev. Lett. 120, 147001 (2018)",
+      "notes": "Read pp. 1-7; width-independent Ic ~ 10 nA across w1/w2/w3 (R1=17 kOhm, R2=11.5 kOhm, R3=1.4 kOhm), Tc ~ 300 mK (w1,w2) vs 250 mK (w3), 1D-2D crossover near 100 nm."
+    },
+    {
+      "arxiv": "1704.07585",
+      "citation": "S. Wissberg and B. Kalisky, Phys. Rev. B 95, 144510 (2017)",
+      "notes": "Read pp. 1-5; 0.05%-2.86% superfluid modulation, stripe spacing up to 170 um, changes above 105 K, normal-current modulation also present above TcH=8.5 K."
+    },
+    {
+      "arxiv": "1805.08549v1",
+      "citation": "H. Noad, P. Wittlich, J. Mannhart, and K. A. Moler, J. Supercond. Nov. Magn. 32, 821 (2019)",
+      "notes": "Read pp. 1-5; Table 1 annealing comparison between polar-catastrophe Sample A and oxygen-deficient Sample B."
+    },
+    {
+      "arxiv": "1803.11082",
+      "citation": "A. Schiaffino and M. Stengel, Phys. Rev. Lett. 119, 137601 (2017)",
+      "notes": "Read pp. 1-9; flexoelectric + rotopolar + Ti-AFE trilinear mechanisms, wall widths 2*xi ~ 7-8 nm, HH slightly lower energy than HT."
+    },
+    {
+      "arxiv": "1808.03739",
+      "citation": "C. Herrera et al., Phys. Rev. Materials 3, 124801 (2019) [preprint arXiv:1808.03739]",
+      "notes": "Read abstract/key sections; uniaxial tensile strain on preferentially x-monodomain STO raises Tc (onset near 0.8 K); compression lowers Tc."
+    },
+    {
+      "arxiv": "1909.04782",
+      "citation": "R. Russell et al., Phys. Rev. Materials 3, 091401(R) (2019)",
+      "notes": "Read pp. 1-3; out-of-plane ferroelectric polarization under compressive epitaxial strain (Tc_FE = 92.4 K, 39.1 K) correlates with resistivity anomalies."
+    },
+    {
+      "arxiv": "1703.01495",
+      "citation": "C. W. Rischau et al., Nature Physics 13, 643 (2017)",
+      "notes": "Read pp. 1-5; FE QPT inside SC dome for Sr1-xCaxTiO3-delta (0.002 < x < 0.009)."
+    },
+    {
+      "arxiv": "2109.13207",
+      "citation": "M. N. Gastiasoro, M. E. Temperini, P. Barone, and J. Lorenzana, Phys. Rev. B 105, 224503 (2022)",
+      "notes": "Read abstract/metadata; Rashba-type coupling of electrons to soft polar TO mode in incipient ferroelectrics."
+    }
+  ],
+  "schema": "pc2234-primary-sources-audit/1"
+}

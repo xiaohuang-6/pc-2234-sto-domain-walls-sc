@@ -1,0 +1,5 @@
+defect_type,param_nm,soft_zone_area_a2,integrated_gamma_nm,r_min_at_core,r_min_at_50nm,r_min_at_200nm,dTc_over_Tc_SCGL
+dislocation_wall_h32,12.496,2.102222e+06,349.8573,-1.066067e+02,7.661822e-01,5.356260e-01,2.43140954e-01
+single_edge_dislocation,0.5523,2.102222e+06,-242.4967,-6.987282e+01,-1.126184e+00,4.684539e-01,2.44128898e-01
+afd_twin_wall_2nm,1.000,0.0,2.0000,0.50,1.00,1.00,9.99801289e-05
+afd_twin_wall_8nm,4.000,0.0,8.0000,0.50,1.00,1.00,1.59490235e-03
