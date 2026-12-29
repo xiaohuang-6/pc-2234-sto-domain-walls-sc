@@ -6,44 +6,44 @@
       "size_bytes": 851
     },
     "README.md": {
-      "sha256": "c83187dd49cc22b20526de48d096130f43e64082b72383370f175021896e1a19",
-      "size_bytes": 5744
+      "sha256": "6381506276252bdeb2fad7a6f68032a6308fb67e5ecb23d325a3e30c05f58674",
+      "size_bytes": 5094
     },
     "check_output.txt": {
-      "sha256": "f2c5b09822373702b6c78c1b481e7b8a9f10c55803bcf8da9e82967ab60e8033",
+      "sha256": "573a2f6172acd4e34df12617020b5d78a3fd19a4151c17fe01f81715ff4a6b79",
       "size_bytes": 287
     },
     "data/analytic_certs.json": {
-      "sha256": "bc494208b3d6aabba32aae3da9472c27438338927d864f248739675a72c46cb5",
-      "size_bytes": 9384
+      "sha256": "71c53af41b5de0ec79ec76b0bb721f65d84784218878e191035ae3db1945e342",
+      "size_bytes": 9698
     },
     "data/dislocation_vs_twin_wall.csv": {
       "sha256": "188c269da8a4b9bce902d22a33df560c4ebdf9f18df6cabb40281657cd4edf26",
       "size_bytes": 1052
     },
     "data/interior_mechanisms.csv": {
-      "sha256": "fcc5029ae91a92776d21594a1accff77112b8ca6e3e40aaa57328683399c4077",
-      "size_bytes": 2748
+      "sha256": "594e808308450ed70e410654191a2817a22c46686353d60f98f2750fb34151f4",
+      "size_bytes": 2998
     },
     "data/polar_screening_scan.csv": {
-      "sha256": "996d2006facfa54ca115190aa6d96154959ea46eb1e0c35823318604b7da4ccf",
-      "size_bytes": 12534
+      "sha256": "c40137488128de6abe3517bf5a995f05e097e03e05c58db69d9fcbc7f9fa2f9f",
+      "size_bytes": 28700
     },
     "data/polar_softmode_spectrum.csv": {
       "sha256": "0080f58ad83677d3c02d0238121e544f6c1cc8634c17f61120926ded1bfcdbaa",
       "size_bytes": 11475
     },
     "data/primary_sources_audit.json": {
-      "sha256": "a773eb97616d2cdc474921261a8daf689597c6a0ba33f141b67b76911f603229",
-      "size_bytes": 5711
+      "sha256": "e8194368c10fc4744a1742518ded5cbd69ad431da4589d81290a280a0967af7b",
+      "size_bytes": 5728
     },
     "data/sc_gl_phase_diagram.csv": {
       "sha256": "89dc471278e591e9efa181b20c649c6ca6f0eb475807a02a0762990d44b483e6",
       "size_bytes": 20513
     },
     "data/sim_summary.json": {
-      "sha256": "d6b264bc73be6a17363b5bb7cddb6de73a6ff7602dee7c0daee0211fcbca6d7a",
-      "size_bytes": 1739
+      "sha256": "0f0c5060ba793c173259966c3803b40929f1655babe15fde5466767705533d9b",
+      "size_bytes": 2306
     },
     "data/squid_psf_comparison.csv": {
       "sha256": "adc9f93dc481abae048909931055b0275c44dca4d9aea1ef13582b8df59fec11",
@@ -54,28 +54,28 @@
       "size_bytes": 82574
     },
     "log.md": {
-      "sha256": "2ebf710ae56078e0bbd5f6f276e59918f2e4f0ba5c48e369a76b2f1e33ffd170",
-      "size_bytes": 7877
+      "sha256": "ae33571b6c071676185b9a053c31c3d734118372aa203a7d0be70a09dc6a2fdb",
+      "size_bytes": 10525
     },
     "proof.md": {
-      "sha256": "437a9822d95d5026437bbe46cf96a6744e1ce38a9622e6daba76b7986686ffaa",
-      "size_bytes": 30540
+      "sha256": "715353a0a2bdcda747e8dc4efabc127c813c2da0e56cb8ae109aa44312af1b22",
+      "size_bytes": 32808
     },
     "src/analytic_audit.py": {
-      "sha256": "6c8041f90f66e0d0ef1c42b2c3c274857a57dda8d392827fb0fd2442b302960e",
-      "size_bytes": 27344
+      "sha256": "169ae45f1a29e6db7783d56b2d7f505dfff65cfaaab9eb4c785e5fa06779cb3e",
+      "size_bytes": 29591
     },
     "src/pc2234_solver.cpp": {
-      "sha256": "a1a8b612b54dbbf44181f1894d44433954232d852208148776a55bb7d62ff034",
-      "size_bytes": 69797
+      "sha256": "f1d8c8891bdb8ca5f13a12695a3cfd765b3eecaa784a1db33cd660484cc142a7",
+      "size_bytes": 78156
     },
     "trace/events.jsonl": {
-      "sha256": "62ef66f1451cfce7b7bd82add9733d4f54bd3936cfa1373dcac54cf56ea5d95b",
-      "size_bytes": 52646
+      "sha256": "16ff464d3da3a46e41fc09a26428a2a04d5e42ecf026ca1db3774c199ee8c480",
+      "size_bytes": 59655
     },
     "verify.py": {
-      "sha256": "a6bd22abebc94e0594354395c5e03caff7b9f70dd2e251aab26b60a31197b033",
-      "size_bytes": 26350
+      "sha256": "674ec367475c4074b23f08e69f03fac14fadc61be8d54806a5f8c4d92e802a19",
+      "size_bytes": 29502
     },
     "verify.sh": {
       "sha256": "b846d5c9afdb1cac8a9c7c58b91723b95dba559800118bc2d8443136b858b172",

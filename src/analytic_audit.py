@@ -381,6 +381,39 @@ def theorem4_interior_and_eq5_audit():
     # Check d(log(1/b_opt))/d(log(eps)) == 1/3 identically
     z0_exp = sp.simplify(sp.diff(sp.log(1 / b_opt), ep_s) * ep_s)
 
+    # SymPy exact proofs for unified anisotropic 3D & finite-layer domain calculations:
+    # (1) Transverse soft-TO trace difference averaged over in-plane angle phi equals (eps_a - eps_c) * P_2(cos(theta)):
+    ea_s, ec_s, u_s, phi_s = sp.symbols("eps_a eps_c u phi", positive=True)
+    # u = cos(theta), sin^2(theta) = 1 - u^2
+    T_Z = (2 * ea_s + ec_s) - (ea_s * (1 - u_s**2) + ec_s * u_s**2)
+    T_X = (2 * ea_s + ec_s) - (ec_s * (1 - u_s**2) * sp.cos(phi_s)**2 + ea_s * (1 - u_s**2) * sp.sin(phi_s)**2 + ea_s * u_s**2)
+    T_X_avg = sp.integrate(T_X, (phi_s, 0, 2 * sp.pi)) / (2 * sp.pi)
+    P2_u = sp.Rational(1, 2) * (3 * u_s**2 - 1)
+    to_p2_residual = sp.simplify((T_Z - T_X_avg) - (ea_s - ec_s) * P2_u)
+    # (2) Full 3D spherical average of (T_Z - T_X_avg) vanishes identically:
+    to_3d_avg_residual = sp.simplify(sp.integrate(T_Z - T_X_avg, (u_s, -1, 1)))
+    # (3) Exact finite-layer slab integral int_{-d/2}^{d/2} dz/d int_{-d/2}^{d/2} dz'/d exp(-K|z-z'|)/(2K)
+    K_s, d_s, z_s, zp_s = sp.symbols("K d z zp", positive=True)
+    slab_real = sp.integrate(
+        sp.integrate(sp.exp(-K_s * (z_s - zp_s)), (zp_s, -d_s / 2, z_s))
+        + sp.integrate(sp.exp(-K_s * (zp_s - z_s)), (zp_s, z_s, d_s / 2)),
+        (z_s, -d_s / 2, d_s / 2),
+    ) / (2 * K_s * d_s**2)
+    slab_closed = (1 - (1 - sp.exp(-K_s * d_s)) / (K_s * d_s)) / (K_s**2 * d_s)
+    slab_integral_residual = sp.simplify(slab_real - slab_closed)
+    # (4) Exact slab P_2 crossover root: 1 - (1 - exp(-u))/u = 2/3  <=>  (1 - exp(-u))/u = 1/3
+    # Bisection in 80-dps outward-rounded interval arithmetic:
+    lo_u, hi_u = iv_const((28, 10)), iv_const((29, 10))
+    for _ in range(120):
+        mid = iv_const((1, 2)) * (lo_u + hi_u)
+        val = (iv_const(1) - iv_exp(-mid)) / mid
+        # (1 - exp(-u))/u is strictly decreasing for u > 0
+        if iv_lt(iv_const((1, 3)), val):
+            lo_u = mid
+        else:
+            hi_u = mid
+    to_cross_u = iv_const((1, 2)) * (lo_u + hi_u)
+
     # Eq. (5) of arXiv:1912.01509v2: gamma_n = 1.16e-17 cm (spectroscopic cm^-2 / cm^-3)
     inv_cm_per_meV = iv_const((8065543937, 10**9))
     n_test = iv_const(10**20)
@@ -420,6 +453,10 @@ def theorem4_interior_and_eq5_audit():
         "squid_contrast_below_0p003": iv_lt(ratio_wall_dom, iv_const((3, 1000))),
         "eq6_t2g_k0_evals_meV": [round(v, 4) for v in evals],
         "eq6_t2g_k0_splittings_meV": splits,
+        "to_trace_P2_sympy_residual": str(to_p2_residual),
+        "to_trace_3d_spherical_residual": str(to_3d_avg_residual),
+        "slab_coulomb_integral_residual": str(slab_integral_residual),
+        "slab_to_P2_crossover_qd": iv_bounds(to_cross_u),
     }
 
 
@@ -462,7 +499,7 @@ def build_primary_sources_audit():
                 "citation": "H. Noad et al., Phys. Rev. B 94, 174516 (2016)",
                 "checked_items": [
                     "Sec. III (p. 5) & Appendix F Fig. 9 (p. 12): [100]/[010] vs ~45 deg orientation argument credited to Noad et al. (2016) as background supporting in-domain enhancement",
-                    "Dielectric anisotropy eps_a~25000, eps_c~11000: out-of-plane eps_perp^Z=eps_c, eps_perp^XY=eps_a -> Fang-Howard z0_Z/z0_XY = (11/25)^(1/3) = 0.7606 (n3D_eff ratio 1.3148); in-plane eps_par^Z=eps_a vs eps_par^XY=sqrt(eps_a*eps_c) or (eps_a+eps_c)/2 (p. 7); LST omega_Eu/omega_A2u = 0.6633",
+                    "Dielectric anisotropy eps_a~25000, eps_c~11000: Fang-Howard z0_Z/z0_XY = (11/25)^(1/3) = 0.7606 (n3D_eff ratio 1.3148); unified 3D anisotropic Coulomb/TO average vanishes identically by SO(3) symmetry; unified embedded finite-layer slab kernel crosses over in sign with k_F*d (d = 5.5 nm, 36.9 nm tested)",
                     "Scanning SQUID pickup loop 3 um / xi_GL~100 nm PSF contrast of 8 nm wall vs 20 um domain = 0.00213 (<0.003)",
                 ],
             },
@@ -532,7 +569,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     certs = {
-        "schema": "pc2234-analytic-certs/2",
+        "schema": "pc2234-analytic-certs/3",
         "sympy_version": sp.__version__,
         "arb_backend": ARB_BACKEND,
         "precision_dps": 80,

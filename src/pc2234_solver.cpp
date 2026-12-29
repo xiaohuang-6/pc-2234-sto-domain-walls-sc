@@ -240,10 +240,16 @@ static long double poschl_teller_lambda0(long double g, long double a_bulk,
 
 // Solve coupled 1D LGD polar response across a twin wall with self-consistent
 // Thomas-Fermi electrostatic screening for P_perp and unscreened P_parallel.
+// Optional flags:
+//   disable_depol:         switch off ONLY E_dep (exact apples-to-apples unscreened P_perp)
+//   include_eq5_hardening: apply Gastiasoro et al. (2020) Eq. (5) doping hardening
+//                          alpha_bulk(T, n) = alpha_bulk(T, 0) * [w_TO1(n, T)/w_TO1(0, T)]^2
 struct PolarWallResult {
     long double max_P_perp_uC_cm2 = 0.0L;
     long double max_P_par_uC_cm2 = 0.0L;
+    long double max_P_perp_unscr_uC_cm2 = 0.0L;
     long double screening_ratio_perp = 0.0L;
+    long double alpha_hardening_factor = 1.0L;
     long double residual = 0.0L;
     long double lam0_perp = 0.0L;
     long double lam0_par = 0.0L;
@@ -261,7 +267,9 @@ static PolarWallResult solve_polar_wall(const StoParams& p,
                                         long double T_K,
                                         long double n_cm3,
                                         long double xi_W_override_nm,
-                                        bool write_profile) {
+                                        bool write_profile,
+                                        bool disable_depol = false,
+                                        bool include_eq5_hardening = false) {
     const std::size_t N = 601;
     const long double L_nm = 30.0L;
     const long double ds_nm = (2.0L * L_nm) / static_cast<long double>(N - 1);
@@ -312,9 +320,21 @@ static PolarWallResult solve_polar_wall(const StoParams& p,
         rp_coeff = 0.0L; // inversion-symmetric APB has no odd rotopolar parallel drive
     }
 
-    // Add free-carrier soft-mode hardening only gently for bare screening test
+    // Optional Gastiasoro et al. (2020) Eq. (5) doping hardening of the physical
+    // positive bulk stiffnesses alpha_bulk_perp, alpha_bulk_par (via LST: alpha ~ w_TO1^2).
+    // Note: we shift the positive bulk stiffnesses directly (NOT bare alpha_B, which is
+    // slightly negative at T=4 K before biquadratic -2*eta*phi0^2 stabilization).
+    long double alpha_hard_fac = 1.0L;
+    if (include_eq5_hardening && n_cm3 > 0.0L) {
+        long double w0T = omega_TO1_meV(0.0L, T_K);
+        long double wnT = omega_TO1_meV(n_cm3, T_K);
+        alpha_hard_fac = (wnT * wnT) / (w0T * w0T);
+    }
+    long double d_alpha_perp_n = alpha_bulk_perp * (alpha_hard_fac - 1.0L);
+    long double d_alpha_par_n = alpha_bulk_par * (alpha_hard_fac - 1.0L);
+
     long double kappa_TF = thomas_fermi_kappa(n_cm3, p.eps_b, p.m_eff_ratio * p.m_band_ratio);
-    long double dep_coeff = 1.0L / (EPS0 * p.eps_b);
+    long double dep_coeff = disable_depol ? 0.0L : (1.0L / (EPS0 * p.eps_b));
 
     std::vector<long double> s_nm(N), phi1(N), phi2(N), E_FR(N), E_RP(N);
     std::vector<long double> a_perp(N), a_par(N);
@@ -346,8 +366,8 @@ static PolarWallResult solve_polar_wall(const StoParams& p,
         E_FR[i] = sign_w * F_eff * stress_grad; // V/m
         E_RP[i] = rp_coeff * sech2 * (phi0 / 5.639e-12L);
 
-        a_perp[i] = alpha_bulk_perp - V0_perp * sech2;
-        a_par[i] = alpha_bulk_par - V0_par * sech2;
+        a_perp[i] = alpha_bulk_perp + d_alpha_perp_n - V0_perp * sech2;
+        a_par[i] = alpha_bulk_par + d_alpha_par_n - V0_par * sech2;
     }
 
     // Solve linearized polar soft-mode eigenvalues (Dirichlet BCs on interior nodes 1..N-2)
@@ -409,7 +429,9 @@ static PolarWallResult solve_polar_wall(const StoParams& p,
     long double res_scale = std::max(1.0L, max_FR_ref);
     for (int outer = 0; outer < 160; ++outer) {
         std::vector<long double> E_dep_new(N, 0.0L);
-        if (kappa_TF <= 1.0e-6L) {
+        if (disable_depol) {
+            // Depolarization switched off completely (exact unscreened P_perp reference).
+        } else if (kappa_TF <= 1.0e-6L) {
             for (std::size_t i = 0; i < N; ++i) E_dep_new[i] = -dep_coeff * P_perp[i];
         } else {
             // Staggered-consistent source: compute P_perp' with compact 4th-order smoothing or
@@ -473,20 +495,19 @@ static PolarWallResult solve_polar_wall(const StoParams& p,
     }
     res_par /= res_scale;
 
-    // Compute unscreened reference amplitude (E_dep = 0) for screening ratio
-    long double max_FR = 0.0L, max_Pp = 0.0L, max_Ppar = 0.0L;
+    // Compute max amplitudes (caller supplies exact disable_depol=true PDE run for true ratio)
+    long double max_Pp = 0.0L, max_Ppar = 0.0L;
     for (std::size_t i = 0; i < N; ++i) {
-        max_FR = std::max(max_FR, std::fabsl(E_FR[i]));
         max_Pp = std::max(max_Pp, std::fabsl(P_perp[i]));
         max_Ppar = std::max(max_Ppar, std::fabsl(P_par[i]));
     }
-    long double a_ref = std::max(std::fabsl(alpha_bulk_perp), 1.0e6L);
-    long double P_unscr = max_FR / a_ref;
 
     PolarWallResult out;
     out.max_P_perp_uC_cm2 = max_Pp * 100.0L;    // 1 C/m^2 = 100 uC/cm^2
     out.max_P_par_uC_cm2 = max_Ppar * 100.0L;
-    out.screening_ratio_perp = (P_unscr > 0.0L) ? (max_Pp / P_unscr) : 0.0L;
+    out.max_P_perp_unscr_uC_cm2 = disable_depol ? out.max_P_perp_uC_cm2 : 0.0L;
+    out.screening_ratio_perp = disable_depol ? 1.0L : 0.0L;
+    out.alpha_hardening_factor = alpha_hard_fac;
     out.residual = std::max(res_par, res_perp);
     out.lam0_perp = lam0_perp;
     out.lam0_par = lam0_par;
@@ -583,10 +604,17 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     long double max_wall_residual = 0.0L;
     long double hh_Ppar_4K_uC_cm2 = 0.0L;
+    long double hh_Pperp_unscr_4K_uC_cm2 = 0.0L;
     long double hh_Pperp_ins_4K_uC_cm2 = 0.0L;
     long double hh_Pperp_met_4K_uC_cm2 = 0.0L;
+    long double hh_Pperp_met_eq5_4K_uC_cm2 = 0.0L;
+    long double hh_depol_supp_ins_x = 0.0L;
+    long double hh_depol_supp_met_x = 0.0L;
+    long double hh_tf_restore_met_x = 0.0L;
     long double ht_Pperp_ins_4K_uC_cm2 = 0.0L;
+    long double ht_Pperp_unscr_4K_uC_cm2 = 0.0L;
     long double apb_Pperp_ins_4K_uC_cm2 = 0.0L;
+    long double apb_Pperp_unscr_4K_uC_cm2 = 0.0L;
     {
         std::ofstream fp(out_dir / "twin_wall_profiles.csv");
         fp << "wall_type,regime,T_K,n_cm3,s_nm,phi1_pm,phi2_pm,E_FR_kV_cm,P_perp_uC_cm2,P_par_uC_cm2\n";
@@ -599,7 +627,7 @@ int main(int argc, char** argv) {
             {"hard_APB", "narrow_morozovska", 4.0L, 0.0L,    -1.0L},
         };
         for (const auto& c : cfgs) {
-            auto r = solve_polar_wall(p, c.wt, c.T, c.n, c.xi, true);
+            auto r = solve_polar_wall(p, c.wt, c.T, c.n, c.xi, true, false, false);
             max_wall_residual = std::max(max_wall_residual, r.residual);
             // Write every 4th point (~0.4 nm spacing) to keep CSV compact and clean
             for (std::size_t i = 0; i < r.s_nm.size(); i += 4) {
@@ -617,49 +645,68 @@ int main(int argc, char** argv) {
 
     {
         std::ofstream fp(out_dir / "polar_screening_scan.csv");
-        fp << "wall_type,T_K,n_cm3,xi_W_nm,kappa_TF_nm_inv,lambda_TF_nm,EF_meV,"
-              "max_P_perp_uC_cm2,max_P_par_uC_cm2,screening_ratio_perp,fourier_TF_factor,"
-              "lam0_perp_m_F,lam0_par_m_F,residual\n";
+        fp << "wall_type,eq5_hardening,T_K,n_cm3,xi_W_nm,kappa_TF_nm_inv,lambda_TF_nm,EF_meV,"
+              "alpha_hard_fac,max_P_perp_uC_cm2,max_P_perp_unscr_uC_cm2,max_P_par_uC_cm2,"
+              "P_perp_over_unscr,fourier_TF_factor,lam0_perp_m_F,lam0_par_m_F,residual\n";
         const char* wts[] = {"hard_HH", "easy_HT", "hard_APB"};
         const long double ns[] = {0.0L, 1.0e17L, 1.0e18L, 1.0e19L, 1.0e20L, 1.0e21L};
         const long double Ts[] = {4.0L, 25.0L, 40.0L, 80.0L};
-        for (const char* wt : wts) {
-            for (long double T : Ts) {
-                for (long double n : ns) {
-                    auto r = solve_polar_wall(p, wt, T, n, 3.75L, false);
-                    max_wall_residual = std::max(max_wall_residual, r.residual);
-                    long double kTF = thomas_fermi_kappa(n, p.eps_b, p.m_eff_ratio * p.m_band_ratio);
-                    long double kTF_nm = kTF * 1.0e-9L;
-                    long double lamTF_nm = (kTF > 0.0L) ? (1.0e9L / kTF) : 1.0e9L;
-                    long double EF = fermi_energy_meV(n, p.m_eff_ratio * p.m_band_ratio);
-                    long double kl = 1.0L / 3.75L;
-                    long double ff = (kl * kl) / (kl * kl + kTF_nm * kTF_nm);
-                    fp << wt << "," << fmt_fix(T, 1) << "," << fmt_sci(n, 2) << ","
-                       << fmt_fix(r.xi_W_nm, 4) << "," << fmt_sci(kTF_nm, 8) << ","
-                       << fmt_sci(lamTF_nm, 8) << "," << fmt_fix(EF, 6) << ","
-                       << fmt_sci(r.max_P_perp_uC_cm2, 8) << ","
-                       << fmt_sci(r.max_P_par_uC_cm2, 8) << ","
-                       << fmt_sci(r.screening_ratio_perp, 8) << ","
-                       << fmt_sci(ff, 8) << ","
-                       << fmt_sci(r.lam0_perp, 8) << ","
-                       << fmt_sci(r.lam0_par, 8) << ","
-                       << fmt_sci(r.residual, 6) << "\n";
-                    if (std::string(wt) == "hard_HH" && T == 4.0L && n == 0.0L) {
-                        hh_Ppar_4K_uC_cm2 = r.max_P_par_uC_cm2;
-                        hh_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
-                    }
-                    if (std::string(wt) == "hard_HH" && T == 4.0L && n == 1.0e20L) {
-                        hh_Pperp_met_4K_uC_cm2 = r.max_P_perp_uC_cm2;
-                    }
-                    if (std::string(wt) == "easy_HT" && T == 4.0L && n == 0.0L) {
-                        ht_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
-                    }
-                    if (std::string(wt) == "hard_APB" && T == 4.0L && n == 0.0L) {
-                        apb_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+        const int eq5_modes[] = {0, 1};
+        for (int eq5_m : eq5_modes) {
+            bool use_eq5 = (eq5_m == 1);
+            for (const char* wt : wts) {
+                for (long double T : Ts) {
+                    for (long double n : ns) {
+                        auto r = solve_polar_wall(p, wt, T, n, 3.75L, false, false, use_eq5);
+                        auto r_u = solve_polar_wall(p, wt, T, n, 3.75L, false, true, use_eq5);
+                        max_wall_residual = std::max(max_wall_residual, std::max(r.residual, r_u.residual));
+                        long double ratio_u = (r_u.max_P_perp_uC_cm2 > 0.0L)
+                                                  ? (r.max_P_perp_uC_cm2 / r_u.max_P_perp_uC_cm2)
+                                                  : 0.0L;
+                        long double kTF = thomas_fermi_kappa(n, p.eps_b, p.m_eff_ratio * p.m_band_ratio);
+                        long double kTF_nm = kTF * 1.0e-9L;
+                        long double lamTF_nm = (kTF > 0.0L) ? (1.0e9L / kTF) : 1.0e9L;
+                        long double EF = fermi_energy_meV(n, p.m_eff_ratio * p.m_band_ratio);
+                        long double kl = 1.0L / 3.75L;
+                        long double ff = (kl * kl) / (kl * kl + kTF_nm * kTF_nm);
+                        fp << wt << "," << eq5_m << "," << fmt_fix(T, 1) << "," << fmt_sci(n, 2) << ","
+                           << fmt_fix(r.xi_W_nm, 4) << "," << fmt_sci(kTF_nm, 8) << ","
+                           << fmt_sci(lamTF_nm, 8) << "," << fmt_fix(EF, 6) << ","
+                           << fmt_fix(r.alpha_hardening_factor, 6) << ","
+                           << fmt_sci(r.max_P_perp_uC_cm2, 8) << ","
+                           << fmt_sci(r_u.max_P_perp_uC_cm2, 8) << ","
+                           << fmt_sci(r.max_P_par_uC_cm2, 8) << ","
+                           << fmt_sci(ratio_u, 8) << ","
+                           << fmt_sci(ff, 8) << ","
+                           << fmt_sci(r.lam0_perp, 8) << ","
+                           << fmt_sci(r.lam0_par, 8) << ","
+                           << fmt_sci(r.residual, 6) << "\n";
+                        if (!use_eq5 && std::string(wt) == "hard_HH" && T == 4.0L && n == 0.0L) {
+                            hh_Ppar_4K_uC_cm2 = r.max_P_par_uC_cm2;
+                            hh_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+                            hh_Pperp_unscr_4K_uC_cm2 = r_u.max_P_perp_uC_cm2;
+                        }
+                        if (!use_eq5 && std::string(wt) == "hard_HH" && T == 4.0L && n == 1.0e20L) {
+                            hh_Pperp_met_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+                        }
+                        if (use_eq5 && std::string(wt) == "hard_HH" && T == 4.0L && n == 1.0e20L) {
+                            hh_Pperp_met_eq5_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+                        }
+                        if (!use_eq5 && std::string(wt) == "easy_HT" && T == 4.0L && n == 0.0L) {
+                            ht_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+                            ht_Pperp_unscr_4K_uC_cm2 = r_u.max_P_perp_uC_cm2;
+                        }
+                        if (!use_eq5 && std::string(wt) == "hard_APB" && T == 4.0L && n == 0.0L) {
+                            apb_Pperp_ins_4K_uC_cm2 = r.max_P_perp_uC_cm2;
+                            apb_Pperp_unscr_4K_uC_cm2 = r_u.max_P_perp_uC_cm2;
+                        }
                     }
                 }
             }
         }
+        hh_depol_supp_ins_x = hh_Pperp_unscr_4K_uC_cm2 / hh_Pperp_ins_4K_uC_cm2;
+        hh_depol_supp_met_x = hh_Pperp_unscr_4K_uC_cm2 / hh_Pperp_met_4K_uC_cm2;
+        hh_tf_restore_met_x = hh_Pperp_met_4K_uC_cm2 / hh_Pperp_ins_4K_uC_cm2;
     }
 
     // -------------------------------------------------------------------------
@@ -1057,124 +1104,217 @@ int main(int argc, char** argv) {
     }
 
     // -------------------------------------------------------------------------
-    // Module 4: Domain-Interior Mechanism Comparison (Noad et al. 2016 Test)
+    // Module 4: Unified Anisotropic 3D & Finite-Layer Domain Calculations
     // -------------------------------------------------------------------------
-    // Exact crystallographic permittivity assignment for (001) layered STO:
-    //   Z domain (c axis normal to layer, "a-a"):  eps_perp = eps_c (~11000), eps_par = eps_a (~25000)
-    //   X/Y domain (c axis in layer, "a-c"):      eps_perp = eps_a (~25000),
-    //                                             eps_par  = sqrt(eps_a*eps_c) (geom) or (eps_a+eps_c)/2 (arith)
-    long double mu_star_perp_dTc_rel_n1e20 = 0.0L;
-    long double mu_star_perp_dTc_rel_max_abs = 0.0L;
-    long double mu_star_par_geom_dTc_rel_n1e20 = 0.0L;
-    long double mu_star_par_avg_dTc_rel_n1e20 = 0.0L;
-    long double mu_star_par_dTc_rel_max = 0.0L;
+    // Replaces split "out-of-plane" vs "in-plane" static mu* and LST tests with
+    // unified single calculations per domain where ALL permittivity / phonon
+    // components act together:
+    //   (a) Full 3D isotropic-FS average over S^2: exact SO(3) equivalence =>
+    //       mu_3D_Z == mu_3D_X == mu_3D_Y (zero domain contrast!).
+    //   (b) Exact embedded finite-layer slab of thickness d (uniform density on
+    //       [-d/2, d/2], form factor sinc^2(q_z d/2), single 2D subband, 2D RPA
+    //       screening): BOTH eps_zz and (eps_xx, eps_yy) act together in
+    //       V_2D_bare(q_par, phi; d) and BOTH A_2u and E_u modes act together in
+    //       the transverse TO susceptibility trace T_chi = Tr(eps) - qhat^T eps qhat.
+    //   (c) Fang-Howard 1D confinement z0 ~ eps_perp^(1/3), which genuinely
+    //       depends only on the out-of-plane component eps_perp^Z=eps_c, eps_perp^XY=eps_a.
     long double lst_omega_ratio = 0.0L;
     long double fh_z0_ratio = 0.0L;
     long double fh_n3D_eff_ratio = 0.0L;
+    long double mu_3D_Z_n1e20 = 0.0L;
+    long double mu_3D_X_n1e20 = 0.0L;
+    long double mu_3D_Y_n1e20 = 0.0L;
+    long double mu_3D_max_abs_diff = 0.0L;
+    long double slab_d5p5_mu_Z = 0.0L;
+    long double slab_d5p5_mu_XY = 0.0L;
+    long double slab_d5p5_dmu = 0.0L;
+    long double slab_d5p5_to_rel_diff = 0.0L;
+    long double slab_d36p9_dmu = 0.0L;
+    long double slab_d36p9_to_rel_diff = 0.0L;
+    long double slab_thin_dmu = 0.0L;
+    long double slab_thick_dmu = 0.0L;
+    long double slab_coulomb_cross_kFd = 0.0L;
+    long double slab_to_cross_kFd = 0.0L;
     {
-        std::ofstream fp(out_dir / "interior_mechanisms.csv");
-        fp << "n_cm3,EF_meV,omega_TO1_meV,eps_perp_Z,eps_perp_XY,eps_par_XY_geom,eps_par_XY_avg,"
-              "omega_Eu_over_A2u,mu_static_perp_Z,mu_static_perp_XY,dTc_rel_mu_static_perp,"
-              "mu_static_par_Z,mu_static_par_XY_geom,dTc_rel_mu_static_par_geom,dTc_rel_mu_static_par_avg,"
-              "dTc_rel_mu_epsinf,z0_Z_over_XY,n3D_eff_Z_over_XY,"
-              "dTc_rel_LST_perp_lambda2,dTc_rel_LST_perp_linear,"
-              "dTc_rel_LST_par_lambda2,dTc_rel_LST_par_linear\n";
-
         const long double eps_a0 = 25000.0L, eps_c0 = 11000.0L;
-        const long double eps_geom0 = std::sqrt(eps_a0 * eps_c0);
-        const long double eps_avg0 = 0.5L * (eps_a0 + eps_c0);
         lst_omega_ratio = std::sqrt(eps_c0 / eps_a0);
-        // Out-of-plane Fang-Howard confinement z0 ~ eps_perp^(1/3): Z has eps_c, X/Y has eps_a.
         fh_z0_ratio = std::cbrt(eps_c0 / eps_a0);
         fh_n3D_eff_ratio = 1.0L / fh_z0_ratio;
 
-        const long double ns[] = {1.0e17L, 3.0e17L, 1.0e18L, 3.0e18L, 1.0e19L, 3.0e19L, 1.0e20L, 3.0e20L, 1.0e21L};
-        for (long double n : ns) {
-            long double m_star_ratio = p.m_eff_ratio * p.m_band_ratio;
-            long double EF = fermi_energy_meV(n, m_star_ratio);
-            long double wTO = omega_TO1_meV(n, 0.35L);
-            // Doping suppression of static dielectric constant via Eq. (5) LST: eps(n)/eps(0) = (w0/wTO)^2
-            long double damp = 1.0L / (wTO * wTO);
-            long double eps_a = eps_a0 * damp;
-            long double eps_c = eps_c0 * damp;
-            long double eps_perp_Z = eps_c;
-            long double eps_perp_XY = eps_a;
-            long double eps_par_Z = eps_a;
-            long double eps_par_XY_geom = std::sqrt(eps_a * eps_c);
-            long double eps_par_XY_avg = 0.5L * (eps_a + eps_c);
-            (void)eps_geom0;
-            (void)eps_avg0;
+        const long double m_star_ratio = p.m_eff_ratio * p.m_band_ratio;
+        const long double m_star = m_star_ratio * M_ELECTRON;
+        const long double n_ref = 1.0e20L; // cm^-3 (representative delta-doped STO density)
+        const long double wTO_ref = omega_TO1_meV(n_ref, 0.35L);
+        const long double damp_ref = 1.0L / (wTO_ref * wTO_ref);
+        const long double eps_a = eps_a0 * damp_ref;
+        const long double eps_c = eps_c0 * damp_ref;
 
-            long double kF = std::cbrt(3.0L * PI * PI * n * 1.0e6L);
-            auto mu_rpa = [&](long double eps_val) {
-                long double kTF = thomas_fermi_kappa(n, eps_val, m_star_ratio);
-                long double x = (4.0L * kF * kF) / (kTF * kTF);
-                return 0.5L * (1.0L / x) * std::log(1.0L + x);
-            };
-            // Morel-Anderson with omega_LO = 98.1 meV (Gastiasoro Table I):
-            // adiabatic Tolmachev-Anderson-Morel suppression vanishes for EF <= omega_LO.
-            long double log_rat = (EF > 98.1L) ? std::log(EF / 98.1L) : 0.0L;
-            auto mu_star_fn = [&](long double mu) {
-                long double denom = 1.0L + mu * log_rat;
-                return (denom > 0.1L) ? (mu / denom) : mu;
-            };
-            // BCS/McMillan relative shift (T_c^Z - T_c^{XY}) / T_c^{XY} at lambda_0 = 0.25:
-            const long double lam0 = 0.25L;
-            auto dTc_from_ms = [&](long double ms_Z, long double ms_XY) {
-                return std::exp(-1.0L / (lam0 - ms_Z) + 1.0L / (lam0 - ms_XY)) - 1.0L;
-            };
-
-            // (a) Out-of-plane permittivity: eps_perp_Z = eps_c < eps_perp_XY = eps_a => NEGATIVE (favors X/Y)
-            long double mu_perp_Z = mu_rpa(eps_perp_Z);
-            long double mu_perp_XY = mu_rpa(eps_perp_XY);
-            long double dTc_mu_perp = dTc_from_ms(mu_star_fn(mu_perp_Z), mu_star_fn(mu_perp_XY));
-
-            // (b) In-plane permittivity (Noad 2016 p. 7): eps_par_Z = eps_a > eps_par_XY => POSITIVE (favors Z)
-            long double mu_par_Z = mu_rpa(eps_par_Z);
-            long double mu_par_XY_geom = mu_rpa(eps_par_XY_geom);
-            long double mu_par_XY_avg = mu_rpa(eps_par_XY_avg);
-            long double dTc_mu_par_geom = dTc_from_ms(mu_star_fn(mu_par_Z), mu_star_fn(mu_par_XY_geom));
-            long double dTc_mu_par_avg = dTc_from_ms(mu_star_fn(mu_par_Z), mu_star_fn(mu_par_XY_avg));
-
-            if (std::fabsl(n - 1.0e20L) < 1.0e15L) {
-                mu_star_perp_dTc_rel_n1e20 = dTc_mu_perp;
-                mu_star_par_geom_dTc_rel_n1e20 = dTc_mu_par_geom;
-                mu_star_par_avg_dTc_rel_n1e20 = dTc_mu_par_avg;
+        // Deterministic Gauss-Legendre nodes/weights on [-1, 1] via Newton-Raphson on P_N(x)
+        auto gauss_legendre = [](int n) {
+            std::vector<long double> x(n), w(n);
+            int m = (n + 1) / 2;
+            for (int i = 0; i < m; ++i) {
+                long double z = std::cos(PI * (static_cast<long double>(i) + 0.75L) / (static_cast<long double>(n) + 0.5L));
+                long double pp = 0.0L;
+                for (int it = 0; it < 40; ++it) {
+                    long double p1 = 1.0L, p2 = 0.0L;
+                    for (int j = 1; j <= n; ++j) {
+                        long double p3 = p2;
+                        p2 = p1;
+                        p1 = ((2.0L * j - 1.0L) * z * p2 - (j - 1.0L) * p3) / j;
+                    }
+                    pp = n * (z * p1 - p2) / (z * z - 1.0L);
+                    long double dz = p1 / pp;
+                    z -= dz;
+                    if (std::fabsl(dz) < 1.0e-18L) break;
+                }
+                x[i] = -z;
+                x[n - 1 - i] = z;
+                long double wt = 2.0L / ((1.0L - z * z) * pp * pp);
+                w[i] = wt;
+                w[n - 1 - i] = wt;
             }
-            mu_star_perp_dTc_rel_max_abs = std::max(mu_star_perp_dTc_rel_max_abs, std::fabsl(dTc_mu_perp));
-            mu_star_par_dTc_rel_max = std::max(mu_star_par_dTc_rel_max, dTc_mu_par_geom);
+            return std::make_pair(x, w);
+        };
 
-            // High-frequency eps_inf = 5.5 control (uncorrelated with tetragonal c axis -> 0%)
-            long double dTc_mu_inf = 0.0L;
+        // Cancellation-free helper for f_s(u) = 1 - (1 - exp(-u)) / u
+        auto slab_fs = [](long double u) -> long double {
+            if (u < 1.0e-3L) {
+                return u * (0.5L - u * (1.0L / 6.0L - u * (1.0L / 24.0L - u / 120.0L)));
+            }
+            return 1.0L - (1.0L - std::exp(-u)) / u;
+        };
 
-            // (c) LST soft-TO mode shifts (T_c^Z - T_c^{XY}) / T_c^{XY}:
-            // Out-of-plane TO: Z has A_2u (hard, eps_c), X/Y has E_u (soft, eps_a) => NEGATIVE (favors X/Y)
-            long double w_perp_rat_Z_over_XY = std::sqrt(eps_a / eps_c); // > 1
-            long double lam_perp_XY = lam0;
-            long double lam_perp_Z_2 = lam0 * (eps_c / eps_a);
-            long double dTc_lst_perp2 = std::exp(-1.0L / lam_perp_Z_2 + 1.0L / lam_perp_XY) - 1.0L;
-            long double dTc_lst_perp1 = (1.0L / w_perp_rat_Z_over_XY) - 1.0L; // sqrt(eps_c/eps_a) - 1
+        // (a) Full 3D isotropic-FS average over S^2: verify exact zero Z vs X vs Y contrast
+        {
+            long double n_m3 = n_ref * 1.0e6L;
+            long double kF3 = std::cbrt(3.0L * PI * PI * n_m3);
+            long double nu3 = m_star * kF3 / (PI * PI * HBAR * HBAR);
+            long double qTF0_sq = (E_CHARGE * E_CHARGE * nu3) / EPS0;
+            auto [ux, uw] = gauss_legendre(48);
+            const int Nphi = 48;
+            auto mu_3d = [&](long double ex, long double ey, long double ez) {
+                long double acc = 0.0L;
+                for (int i = 0; i < 48; ++i) {
+                    long double cz = ux[i];
+                    long double sz2 = std::max(0.0L, 1.0L - cz * cz);
+                    for (int j = 0; j < Nphi; ++j) {
+                        long double phi = (static_cast<long double>(j) + 0.5L) * (2.0L * PI / Nphi);
+                        long double cp = std::cos(phi), sp = std::sin(phi);
+                        long double eps_q = ex * sz2 * cp * cp + ey * sz2 * sp * sp + ez * cz * cz;
+                        long double X = (4.0L * kF3 * kF3 * eps_q) / qTF0_sq;
+                        acc += uw[i] * (0.5L / X) * std::log(1.0L + X);
+                    }
+                }
+                return acc / (2.0L * static_cast<long double>(Nphi));
+            };
+            mu_3D_Z_n1e20 = mu_3d(eps_a, eps_a, eps_c);
+            mu_3D_X_n1e20 = mu_3d(eps_c, eps_a, eps_a);
+            mu_3D_Y_n1e20 = mu_3d(eps_a, eps_c, eps_a);
+            mu_3D_max_abs_diff = std::max(std::fabsl(mu_3D_Z_n1e20 - mu_3D_X_n1e20),
+                                          std::fabsl(mu_3D_Z_n1e20 - mu_3D_Y_n1e20));
+        }
 
-            // In-plane TO average: Z has two E_u (soft), X/Y has one E_u + one A_2u => POSITIVE (favors Z)
-            long double w_par_Z = 1.0L;
-            long double w_par_XY = 0.5L * (1.0L + std::sqrt(eps_a / eps_c));
-            long double lam_par_Z = lam0;
-            long double lam_par_XY_2 = lam0 * (w_par_Z * w_par_Z) / (w_par_XY * w_par_XY);
-            long double dTc_lst_par2 = std::exp(-1.0L / lam_par_Z + 1.0L / lam_par_XY_2) - 1.0L;
-            long double dTc_lst_par1 = (w_par_XY / w_par_Z) - 1.0L;
+        // (b) Unified finite-layer (001) slab Coulomb (2D RPA) and transverse soft-TO trace vs thickness d
+        auto [ax, aw] = gauss_legendre(48);
+        auto [px, pw] = gauss_legendre(32);
+        const long double nu2D = m_star / (PI * HBAR * HBAR);
 
-            fp << fmt_sci(n, 2) << "," << fmt_fix(EF, 4) << "," << fmt_fix(wTO, 4) << ","
-               << fmt_fix(eps_perp_Z, 2) << "," << fmt_fix(eps_perp_XY, 2) << ","
-               << fmt_fix(eps_par_XY_geom, 2) << "," << fmt_fix(eps_par_XY_avg, 2) << ","
-               << fmt_fix(lst_omega_ratio, 6) << ","
-               << fmt_sci(mu_perp_Z, 8) << "," << fmt_sci(mu_perp_XY, 8) << ","
-               << fmt_sci(dTc_mu_perp, 8) << ","
-               << fmt_sci(mu_par_Z, 8) << "," << fmt_sci(mu_par_XY_geom, 8) << ","
-               << fmt_sci(dTc_mu_par_geom, 8) << "," << fmt_sci(dTc_mu_par_avg, 8) << ","
-               << fmt_sci(dTc_mu_inf, 4) << ","
+        auto eval_slab_domain = [&](long double d_nm, long double ex, long double ey, long double ez,
+                                    long double& mu_out, long double& Tchi_out) {
+            long double d_m = d_nm * 1.0e-9L;
+            long double n2D = (n_ref * 1.0e6L) * d_m;
+            long double kF2 = std::sqrt(2.0L * PI * n2D);
+            long double pre = (nu2D * E_CHARGE * E_CHARGE) / (EPS0 * d_m);
+            long double acc_mu = 0.0L;
+            long double acc_T = 0.0L;
+            // Integral (2/pi^2) int_0^{pi/2} dphi int_0^pi dalpha
+            for (int ip = 0; ip < 32; ++ip) {
+                long double phi = 0.25L * PI * (px[ip] + 1.0L);
+                long double wp = 0.25L * PI * pw[ip];
+                long double cp = std::cos(phi), sp = std::sin(phi);
+                long double e_par = ex * cp * cp + ey * sp * sp;
+                long double sqrt_e_ratio = std::sqrt(e_par / ez);
+                for (int ia = 0; ia < 48; ++ia) {
+                    long double alpha = 0.5L * PI * (ax[ia] + 1.0L);
+                    long double wa = 0.5L * PI * aw[ia];
+                    long double qpar = 2.0L * kF2 * std::sin(0.5L * alpha);
+                    if (qpar < 1.0e-12L) continue;
+                    // Exact unified slab Coulomb kernel (BOTH e_par and ez acting together!)
+                    long double kap = qpar * sqrt_e_ratio;
+                    long double u = kap * d_m;
+                    long double nuV = pre * slab_fs(u) / (e_par * qpar * qpar);
+                    acc_mu += wp * wa * (nuV / (1.0L + nuV));
+                    // Exact unified slab transverse soft-TO trace T_chi = Tr(eps) - <qhat^T eps qhat>_slab
+                    long double fs_q = slab_fs(qpar * d_m);
+                    long double q2_par_avg = fs_q;            // <q_par^2 / q^2>_slab
+                    long double q2_z_avg = 1.0L - fs_q;       // <q_z^2 / q^2>_slab
+                    long double Tchi = (ex + ey + ez) - (e_par * q2_par_avg + ez * q2_z_avg);
+                    acc_T += wp * wa * Tchi;
+                }
+            }
+            long double norm = 2.0L / (PI * PI);
+            mu_out = norm * acc_mu;
+            Tchi_out = norm * acc_T;
+        };
+
+        std::ofstream fp(out_dir / "interior_mechanisms.csv");
+        fp << "d_nm,kF2D_d,n_ref_cm3,eps_a_eff,eps_c_eff,mu_3D_Z,mu_3D_X,mu_3D_Z_minus_X,"
+              "mu_slab_Z,mu_slab_XY,dmu_slab_Z_minus_XY,Tchi_slab_Z,Tchi_slab_XY,"
+              "Tchi_rel_Z_minus_XY,z0_Z_over_XY,n3D_eff_Z_over_XY,omega_Eu_over_A2u\n";
+
+        const long double d_list_nm[] = {
+            0.05L, 0.1L, 0.25L, 0.5L, 1.0L, 1.5L, 2.0L, 3.0L,
+            4.0L, 5.5L, 8.0L, 12.0L, 20.0L, 36.9L, 60.0L
+        };
+        long double prev_kFd = 0.0L, prev_dmu = 0.0L, prev_dT = 0.0L;
+        bool has_prev = false, found_c_cross = false, found_t_cross = false;
+        for (long double d_nm : d_list_nm) {
+            long double d_m = d_nm * 1.0e-9L;
+            long double kF2 = std::sqrt(2.0L * PI * (n_ref * 1.0e6L) * d_m);
+            long double kFd = kF2 * d_m;
+            long double mu_Z = 0.0L, mu_XY = 0.0L, TZ = 0.0L, TXY = 0.0L;
+            eval_slab_domain(d_nm, eps_a, eps_a, eps_c, mu_Z, TZ);
+            eval_slab_domain(d_nm, eps_c, eps_a, eps_a, mu_XY, TXY);
+            long double dmu = mu_Z - mu_XY; // >0 => Z more repulsive (favors X/Y); <0 => favors Z
+            long double Trel = (TZ - TXY) / TXY; // >0 => Z stronger TO trace (favors Z); <0 => favors X/Y
+
+            if (has_prev && !found_c_cross && prev_dmu > 0.0L && dmu <= 0.0L) {
+                slab_coulomb_cross_kFd = prev_kFd + (kFd - prev_kFd) * prev_dmu / (prev_dmu - dmu);
+                found_c_cross = true;
+            }
+            if (has_prev && !found_t_cross && prev_dT > 0.0L && Trel <= 0.0L) {
+                slab_to_cross_kFd = prev_kFd + (kFd - prev_kFd) * prev_dT / (prev_dT - Trel);
+                found_t_cross = true;
+            }
+            prev_kFd = kFd;
+            prev_dmu = dmu;
+            prev_dT = Trel;
+            has_prev = true;
+
+            if (std::fabsl(d_nm - 0.05L) < 1.0e-6L) slab_thin_dmu = dmu;
+            if (std::fabsl(d_nm - 60.0L) < 1.0e-6L) slab_thick_dmu = dmu;
+            if (std::fabsl(d_nm - 5.5L) < 1.0e-6L) {
+                slab_d5p5_mu_Z = mu_Z;
+                slab_d5p5_mu_XY = mu_XY;
+                slab_d5p5_dmu = dmu;
+                slab_d5p5_to_rel_diff = Trel;
+            }
+            if (std::fabsl(d_nm - 36.9L) < 1.0e-6L) {
+                slab_d36p9_dmu = dmu;
+                slab_d36p9_to_rel_diff = Trel;
+            }
+
+            fp << fmt_fix(d_nm, 2) << "," << fmt_fix(kFd, 5) << "," << fmt_sci(n_ref, 2) << ","
+               << fmt_fix(eps_a, 2) << "," << fmt_fix(eps_c, 2) << ","
+               << fmt_sci(mu_3D_Z_n1e20, 8) << "," << fmt_sci(mu_3D_X_n1e20, 8) << ","
+               << fmt_sci(mu_3D_Z_n1e20 - mu_3D_X_n1e20, 6) << ","
+               << fmt_sci(mu_Z, 8) << "," << fmt_sci(mu_XY, 8) << ","
+               << fmt_sci(dmu, 8) << ","
+               << fmt_fix(TZ, 2) << "," << fmt_fix(TXY, 2) << ","
+               << fmt_sci(Trel, 8) << ","
                << fmt_fix(fh_z0_ratio, 6) << "," << fmt_fix(fh_n3D_eff_ratio, 6) << ","
-               << fmt_sci(dTc_lst_perp2, 8) << "," << fmt_sci(dTc_lst_perp1, 8) << ","
-               << fmt_sci(dTc_lst_par2, 8) << "," << fmt_sci(dTc_lst_par1, 8) << "\n";
+               << fmt_fix(lst_omega_ratio, 6) << "\n";
         }
     }
 
@@ -1262,6 +1402,7 @@ int main(int argc, char** argv) {
            << "  \"standard\": \"ISO C++17\",\n"
            << "  \"float_precision_bits\": 64,\n"
            << "  \"apb_Pperp_ins_4K_uC_cm2\": " << fmt_sci(apb_Pperp_ins_4K_uC_cm2, 10) << ",\n"
+           << "  \"apb_Pperp_unscr_4K_uC_cm2\": " << fmt_sci(apb_Pperp_unscr_4K_uC_cm2, 10) << ",\n"
            << "  \"bare_wall_2nm_100pct_dTc\": " << fmt_sci(bare_wall_2nm_100pct_dTc, 10) << ",\n"
            << "  \"bare_wall_8nm_100pct_dTc\": " << fmt_sci(bare_wall_8nm_100pct_dTc, 10) << ",\n"
            << "  \"disloc_single_area_a2\": " << fmt_sci(disloc_single_area_a2, 8) << ",\n"
@@ -1280,19 +1421,34 @@ int main(int argc, char** argv) {
            << "  \"hh_Ppar_4K_uC_cm2\": " << fmt_sci(hh_Ppar_4K_uC_cm2, 10) << ",\n"
            << "  \"hh_Pperp_ins_4K_uC_cm2\": " << fmt_sci(hh_Pperp_ins_4K_uC_cm2, 10) << ",\n"
            << "  \"hh_Pperp_met_4K_uC_cm2\": " << fmt_sci(hh_Pperp_met_4K_uC_cm2, 10) << ",\n"
+           << "  \"hh_Pperp_met_eq5_4K_uC_cm2\": " << fmt_sci(hh_Pperp_met_eq5_4K_uC_cm2, 10) << ",\n"
+           << "  \"hh_Pperp_unscr_4K_uC_cm2\": " << fmt_sci(hh_Pperp_unscr_4K_uC_cm2, 10) << ",\n"
+           << "  \"hh_depol_supp_ins_x\": " << fmt_fix(hh_depol_supp_ins_x, 4) << ",\n"
+           << "  \"hh_depol_supp_met_x\": " << fmt_fix(hh_depol_supp_met_x, 4) << ",\n"
            << "  \"hh_softening_frac_narrow_4K\": " << fmt_fix(hh_softening_frac_narrow_4K, 6) << ",\n"
            << "  \"hh_softening_frac_thick_4K\": " << fmt_fix(hh_softening_frac_thick_4K, 6) << ",\n"
+           << "  \"hh_tf_restore_met_x\": " << fmt_fix(hh_tf_restore_met_x, 4) << ",\n"
            << "  \"ht_Pperp_ins_4K_uC_cm2\": " << fmt_sci(ht_Pperp_ins_4K_uC_cm2, 10) << ",\n"
+           << "  \"ht_Pperp_unscr_4K_uC_cm2\": " << fmt_sci(ht_Pperp_unscr_4K_uC_cm2, 10) << ",\n"
            << "  \"lst_omega_Eu_over_A2u\": " << fmt_fix(lst_omega_ratio, 8) << ",\n"
            << "  \"max_pt_polar_rel_err\": " << fmt_sci(max_pt_polar_rel_err, 6) << ",\n"
            << "  \"max_pt_scgl_rel_err\": " << fmt_sci(max_pt_scgl_rel_err, 6) << ",\n"
            << "  \"max_wall_residual\": " << fmt_sci(max_wall_residual, 6) << ",\n"
-           << "  \"mu_star_par_avg_dTc_rel_n1e20\": " << fmt_sci(mu_star_par_avg_dTc_rel_n1e20, 8) << ",\n"
-           << "  \"mu_star_par_dTc_rel_max\": " << fmt_sci(mu_star_par_dTc_rel_max, 8) << ",\n"
-           << "  \"mu_star_par_geom_dTc_rel_n1e20\": " << fmt_sci(mu_star_par_geom_dTc_rel_n1e20, 8) << ",\n"
-           << "  \"mu_star_perp_dTc_rel_max_abs\": " << fmt_sci(mu_star_perp_dTc_rel_max_abs, 8) << ",\n"
-           << "  \"mu_star_perp_dTc_rel_n1e20\": " << fmt_sci(mu_star_perp_dTc_rel_n1e20, 8) << ",\n"
+           << "  \"mu_3D_X_n1e20\": " << fmt_sci(mu_3D_X_n1e20, 8) << ",\n"
+           << "  \"mu_3D_Y_n1e20\": " << fmt_sci(mu_3D_Y_n1e20, 8) << ",\n"
+           << "  \"mu_3D_Z_n1e20\": " << fmt_sci(mu_3D_Z_n1e20, 8) << ",\n"
+           << "  \"mu_3D_max_abs_diff\": " << fmt_sci(mu_3D_max_abs_diff, 6) << ",\n"
            << "  \"pai_w1_to_w3_Ic_ratio\": " << fmt_fix(pai_w1_to_w3_Ic_ratio, 4) << ",\n"
+           << "  \"slab_coulomb_cross_kFd\": " << fmt_fix(slab_coulomb_cross_kFd, 4) << ",\n"
+           << "  \"slab_d36p9_dmu\": " << fmt_sci(slab_d36p9_dmu, 8) << ",\n"
+           << "  \"slab_d36p9_to_rel_diff\": " << fmt_sci(slab_d36p9_to_rel_diff, 8) << ",\n"
+           << "  \"slab_d5p5_dmu\": " << fmt_sci(slab_d5p5_dmu, 8) << ",\n"
+           << "  \"slab_d5p5_mu_XY\": " << fmt_sci(slab_d5p5_mu_XY, 8) << ",\n"
+           << "  \"slab_d5p5_mu_Z\": " << fmt_sci(slab_d5p5_mu_Z, 8) << ",\n"
+           << "  \"slab_d5p5_to_rel_diff\": " << fmt_sci(slab_d5p5_to_rel_diff, 8) << ",\n"
+           << "  \"slab_thick_dmu\": " << fmt_sci(slab_thick_dmu, 8) << ",\n"
+           << "  \"slab_thin_dmu\": " << fmt_sci(slab_thin_dmu, 8) << ",\n"
+           << "  \"slab_to_cross_kFd\": " << fmt_fix(slab_to_cross_kFd, 4) << ",\n"
            << "  \"squid_fwhm_dom20_um\": " << fmt_fix(squid_fwhm_dom20_um, 4) << ",\n"
            << "  \"squid_fwhm_wall8nm_um\": " << fmt_fix(squid_fwhm_wall8nm_um, 4) << ",\n"
            << "  \"squid_peak_ratio_wall_to_dom\": " << fmt_sci(squid_peak_ratio_wall_to_dom, 8) << ",\n"

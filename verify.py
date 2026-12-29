@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict reproducible verifier + 30-case tamper suite for PC-2234.
+"""Strict reproducible verifier + 34-case tamper suite for PC-2234.
 
 Refuses python3 -O / PYTHONOPTIMIZE=1 (exit code 2).
 Usage:
@@ -97,7 +97,7 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
     audit = json.loads((data_dir / "primary_sources_audit.json").read_text(encoding="utf-8"))
     summary = json.loads((data_dir / "sim_summary.json").read_text(encoding="utf-8"))
 
-    if certs.get("schema") != "pc2234-analytic-certs/2":
+    if certs.get("schema") != "pc2234-analytic-certs/3":
         raise ValueError("Bad analytic_certs schema")
 
     # Schema & zero fake booleans in primary_sources_audit.json
@@ -164,7 +164,7 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
     if not (0.099999 < t2["check_exact_inversion_dTc"]["lo_float"] <= t2["check_exact_inversion_dTc"]["hi_float"] < 0.100001):
         raise ValueError("Exact inversion round-trip check failed")
 
-    # Theorem 3: Corrected interior anisotropy (eps_perp^Z=eps_c, eps_perp^XY=eps_a), Eq. (5), SQUID
+    # Theorem 3: Unified 3D/slab anisotropy, Fang-Howard, Eq. (5), SQUID
     t3 = certs["theorem3_interior_and_eq5"]
     if t3["fang_howard_z0_exponent_sympy"] != "1/3":
         raise ValueError("Fang-Howard exponent != 1/3")
@@ -176,6 +176,12 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
         raise ValueError("n3D_eff ratio mismatch")
     if not (0.663 < t3["lst_omega_Eu_over_A2u"]["lo_float"] < 0.664):
         raise ValueError("LST omega ratio mismatch")
+    for k_res in ("to_trace_P2_sympy_residual", "to_trace_3d_spherical_residual", "slab_coulomb_integral_residual"):
+        if t3[k_res] != "0":
+            raise ValueError(f"Nonzero unified slab/3D residual {k_res}={t3[k_res]}")
+    u_cross = t3["slab_to_P2_crossover_qd"]
+    if not (2.821 < u_cross["lo_float"] <= u_cross["hi_float"] < 2.822):
+        raise ValueError("Slab P2 crossover q*d root mismatch")
     if not (t3["eq5_naive_exceeds_LO1_21p3meV"] and t3["eq5_spectro_below_LO1_21p3meV"]):
         raise ValueError("Eq. (5) unit audit failed")
     if not t3["squid_contrast_below_0p003"]:
@@ -189,6 +195,8 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
         raise ValueError("Bad C++ standard metadata")
     if "disloc_wall_dTc_SCGL" in summary:
         raise ValueError("Withdrawn unsupported claim disloc_wall_dTc_SCGL must not appear in sim_summary.json")
+    if "mu_star_perp_dTc_rel_n1e20" in summary or "mu_star_par_geom_dTc_rel_n1e20" in summary:
+        raise ValueError("Withdrawn split out-of-plane/in-plane mu* keys must not appear in sim_summary.json")
     if summary["max_pt_polar_rel_err"] >= 1.0e-3:
         raise ValueError(f"Polar PT error too large: {summary['max_pt_polar_rel_err']}")
     if summary["max_pt_scgl_rel_err"] >= 1.0e-2:
@@ -197,6 +205,22 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
         raise ValueError(f"Polar wall PDE residual too large: {summary['max_wall_residual']}")
     if summary["hh_softening_frac_thick_4K"] <= summary["hh_softening_frac_narrow_4K"]:
         raise ValueError("Thick Schiaffino-Stengel wall must soften polar mode more strongly than narrow wall")
+
+    # Round 2 Theorem 1: exact apples-to-apples depolarization suppression & Eq. (5) hardening
+    if not (4.4 < summary["hh_Pperp_unscr_4K_uC_cm2"] < 4.5):
+        raise ValueError(f"Unexpected unscreened P_perp: {summary['hh_Pperp_unscr_4K_uC_cm2']}")
+    if not (280.0 < summary["hh_depol_supp_ins_x"] < 292.0):
+        raise ValueError(f"Apples-to-apples insulating depol suppression mismatch: {summary['hh_depol_supp_ins_x']}")
+    if not (9.5 < summary["hh_depol_supp_met_x"] < 10.2):
+        raise ValueError(f"Apples-to-apples metallic depol suppression mismatch: {summary['hh_depol_supp_met_x']}")
+    if not (28.5 < summary["hh_tf_restore_met_x"] < 29.5):
+        raise ValueError(f"TF restoration ratio mismatch: {summary['hh_tf_restore_met_x']}")
+    if not (0.0 < summary["hh_Pperp_met_eq5_4K_uC_cm2"] < summary["hh_Pperp_met_4K_uC_cm2"]):
+        raise ValueError("Eq. (5) doping hardening must reduce P_perp at n=1e20 relative to bare TF")
+    if summary["hh_Pperp_met_4K_uC_cm2"] <= summary["hh_Pperp_ins_4K_uC_cm2"]:
+        raise ValueError("Metallic screening must allow larger P_perp than insulating depolarization limit")
+
+    # Cross-checks C++17 vs Arb
     if abs(summary["bare_wall_8nm_100pct_dTc"] - t2["dTc_8nm_da1_xiGL100"]["lo_float"]) > 1.0e-4:
         raise ValueError("C++17 vs Arb 8 nm bare-wall dTc mismatch")
     if abs(summary["bare_wall_2nm_100pct_dTc"] - t2["dTc_2nm_da1_xiGL100"]["lo_float"]) > 1.0e-4:
@@ -209,12 +233,17 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
         raise ValueError("C++17 vs Arb Fang-Howard n3D_eff ratio mismatch")
     if abs(summary["squid_peak_ratio_wall_to_dom"] - t3["squid_8nm_to_20um_peak_ratio"]["lo_float"]) > 1.0e-6:
         raise ValueError("C++17 vs Arb SQUID contrast ratio mismatch")
-    if summary["hh_Pperp_met_4K_uC_cm2"] <= summary["hh_Pperp_ins_4K_uC_cm2"]:
-        raise ValueError("Metallic screening must allow larger P_perp than insulating depolarization limit")
-    if summary["mu_star_perp_dTc_rel_n1e20"] >= 0.0:
-        raise ValueError("Out-of-plane mu*(eps_perp) shift must be negative (eps_c < eps_a favors X/Y)")
-    if summary["mu_star_par_geom_dTc_rel_n1e20"] <= 0.0 or summary["mu_star_par_avg_dTc_rel_n1e20"] <= 0.0:
-        raise ValueError("In-plane mu*(eps_par) shifts must be positive (favors Z)")
+
+    # Round 2 Theorem 3: exact zero 3D contrast & unified finite-layer slab crossover
+    if summary["mu_3D_max_abs_diff"] >= 1.0e-12:
+        raise ValueError(f"Full 3D anisotropic average must vanish by SO(3): {summary['mu_3D_max_abs_diff']}")
+    if not (summary["slab_thin_dmu"] > 0.0 and summary["slab_thick_dmu"] < 0.0):
+        raise ValueError("Unified slab Coulomb must reverse sign from thin (+, favors X/Y) to thick (-, favors Z)")
+    if not (1.5 < summary["slab_coulomb_cross_kFd"] < 2.6):
+        raise ValueError(f"Unexpected slab Coulomb crossover kFd: {summary['slab_coulomb_cross_kFd']}")
+    if not (2.5 < summary["slab_to_cross_kFd"] < 3.6):
+        raise ValueError(f"Unexpected slab TO crossover kFd: {summary['slab_to_cross_kFd']}")
+
     if summary["disloc_wall_period_area_a2"] >= 0.01 * summary["disloc_single_area_a2"]:
         raise ValueError("Converged wall per-period softened area must be distinct from single dislocation area")
     if summary["disloc_wall_conv_rmin_200nm"] <= 0.95:
@@ -227,11 +256,11 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
     # CSV row-count and finiteness checks
     expected_rows = {
         "twin_wall_profiles.csv": 500,
-        "polar_screening_scan.csv": 72,
+        "polar_screening_scan.csv": 144,
         "polar_softmode_spectrum.csv": 108,
         "sc_gl_phase_diagram.csv": 180,
         "dislocation_vs_twin_wall.csv": 5,
-        "interior_mechanisms.csv": 9,
+        "interior_mechanisms.csv": 15,
         "squid_psf_comparison.csv": 6,
     }
     str_cols = {"wall_type", "regime", "mode", "defect_type", "model_kind", "geometry"}
@@ -247,19 +276,18 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
                 if not math.isfinite(val):
                     raise ValueError(f"Non-finite value in {fname} col {k}: {v}")
 
-    # Corrected opposite-sign invariants in interior_mechanisms.csv
+    # Unified finite-layer slab checks in interior_mechanisms.csv
     im_rows = load_csv(data_dir / "interior_mechanisms.csv")
+    im_rows.sort(key=lambda r: float(r["d_nm"]))
     for r in im_rows:
         if not (0.760 < float(r["z0_Z_over_XY"]) < 0.761):
             raise ValueError(f"Bad z0_Z_over_XY row value: {r['z0_Z_over_XY']}")
-        if float(r["mu_static_perp_Z"]) <= float(r["mu_static_perp_XY"]):
-            raise ValueError("Out-of-plane mu_static_perp_Z must exceed XY (eps_c < eps_a)")
-        if float(r["dTc_rel_mu_static_perp"]) >= 0.0:
-            raise ValueError("Out-of-plane dTc_rel_mu_static_perp must be negative")
-        if float(r["dTc_rel_mu_static_par_geom"]) <= 0.0 or float(r["dTc_rel_mu_static_par_avg"]) <= 0.0:
-            raise ValueError("In-plane dTc_rel_mu_static_par must be positive")
-        if float(r["dTc_rel_LST_perp_linear"]) >= 0.0 or float(r["dTc_rel_LST_par_linear"]) <= 0.0:
-            raise ValueError("LST out-of-plane vs in-plane sign check failed")
+        if abs(float(r["mu_3D_Z_minus_X"])) >= 1.0e-12:
+            raise ValueError("Nonzero 3D bulk anisotropic Coulomb contrast")
+    if not (float(im_rows[0]["dmu_slab_Z_minus_XY"]) > 0.0 and float(im_rows[-1]["dmu_slab_Z_minus_XY"]) < 0.0):
+        raise ValueError("Slab Coulomb sign flip across d missing")
+    if not (float(im_rows[0]["Tchi_rel_Z_minus_XY"]) > 0.0 and float(im_rows[-1]["Tchi_rel_Z_minus_XY"]) < 0.0):
+        raise ValueError("Slab transverse TO trace sign flip across d missing")
 
     # Dislocation CSV distinct-area & sensitivity checks
     dw_rows = {r["defect_type"]: r for r in load_csv(data_dir / "dislocation_vs_twin_wall.csv")}
@@ -271,15 +299,23 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
     if float(dw_rows["dislocation_wall_h32_patch17"]["sens_dTc_c025"]) >= 0.5 * float(dw_rows["dislocation_wall_h32_patch17"]["sens_dTc_c050"]):
         raise ValueError("Pairing-map coefficient sensitivity check failed")
 
-    # Physical monotonicity in polar_screening_scan.csv (hard_HH, T=4.0): kappa_TF strictly increases with n
-    scr = [r for r in load_csv(data_dir / "polar_screening_scan.csv") if r["wall_type"] == "hard_HH" and float(r["T_K"]) == 4.0]
-    scr.sort(key=lambda r: float(r["n_cm3"]))
-    kappas = [float(r["kappa_TF_nm_inv"]) for r in scr]
+    # Physical monotonicity & Eq. (5) hardening checks in polar_screening_scan.csv
+    scr0 = [r for r in load_csv(data_dir / "polar_screening_scan.csv") if r["wall_type"] == "hard_HH" and int(r["eq5_hardening"]) == 0 and float(r["T_K"]) == 4.0]
+    scr1 = [r for r in load_csv(data_dir / "polar_screening_scan.csv") if r["wall_type"] == "hard_HH" and int(r["eq5_hardening"]) == 1 and float(r["T_K"]) == 4.0]
+    scr0.sort(key=lambda r: float(r["n_cm3"]))
+    scr1.sort(key=lambda r: float(r["n_cm3"]))
+    kappas = [float(r["kappa_TF_nm_inv"]) for r in scr0]
     if not all(kappas[i] < kappas[i + 1] for i in range(len(kappas) - 1)):
         raise ValueError("kappa_TF not strictly increasing with n")
-    ffs = [float(r["fourier_TF_factor"]) for r in scr]
+    ffs = [float(r["fourier_TF_factor"]) for r in scr0]
     if not all(ffs[i] > ffs[i + 1] for i in range(len(ffs) - 1)):
         raise ValueError("fourier_TF_factor not strictly decreasing with n")
+    hfacs = [float(r["alpha_hard_fac"]) for r in scr1]
+    if not all(hfacs[i] < hfacs[i + 1] for i in range(len(hfacs) - 1)):
+        raise ValueError("Eq. (5) alpha_hard_fac not strictly increasing with n")
+    for r in scr0 + scr1:
+        if not (0.0 < float(r["P_perp_over_unscr"]) <= 1.0 + 1e-9):
+            raise ValueError(f"Invalid P_perp_over_unscr: {r['P_perp_over_unscr']}")
 
     # Domain width crossover monotonicity in sc_gl_phase_diagram.csv
     dw = [r for r in load_csv(data_dir / "sc_gl_phase_diagram.csv") if r["mode"] == "domain_width"]
@@ -300,7 +336,7 @@ def verify_scientific_invariants(data_dir: pathlib.Path):
 
 
 def run_tamper_suite():
-    """Run 30 genuine mathematical, physical, code, schema, and manifest tamper tests."""
+    """Run 34 genuine mathematical, physical, code, schema, and manifest tamper tests."""
     cases = []
 
     def make_case(name, mutate_fn, mode="sci"):
@@ -355,15 +391,21 @@ def run_tamper_suite():
     # 21-25: C++17 summary & CSV physics tampering
     make_case("t21_cpp_pt_err_spike", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("max_pt_polar_rel_err", 0.5)))
     make_case("t22_cpp_arb_dTc_mismatch", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("bare_wall_8nm_100pct_dTc", 0.15)))
-    make_case("t23_csv_nan_injection", lambda t: edit_csv(t, "interior_mechanisms.csv", lambda rows: rows[0].__setitem__("EF_meV", "nan")))
-    make_case("t24_csv_kappa_nonmono", lambda t: edit_csv(t, "polar_screening_scan.csv", lambda rows: [r for r in rows if r["wall_type"] == "hard_HH" and float(r["T_K"]) == 4.0][1].__setitem__("kappa_TF_nm_inv", "99.0")))
+    make_case("t23_csv_nan_injection", lambda t: edit_csv(t, "interior_mechanisms.csv", lambda rows: rows[0].__setitem__("mu_slab_Z", "nan")))
+    make_case("t24_csv_kappa_nonmono", lambda t: edit_csv(t, "polar_screening_scan.csv", lambda rows: [r for r in rows if r["wall_type"] == "hard_HH" and int(r["eq5_hardening"]) == 0 and float(r["T_K"]) == 4.0][1].__setitem__("kappa_TF_nm_inv", "99.0")))
     make_case("t25_domain_plateau_corrupt", lambda t: edit_csv(t, "sc_gl_phase_diagram.csv", lambda rows: [r for r in rows if r["mode"] == "domain_width"][-1].__setitem__("dTc_over_Tc_num", "0.02")))
 
-    # 26-30: Revision 1 regression guards + manifest SHA-256 tamper
+    # 26-29: Revision 1 regression guards
     make_case("t26_fh_z0_swapped_1p147", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("fh_z0_Z_over_XY", 1.14663331)))
     make_case("t27_disloc_area_copypaste", lambda t: edit_csv(t, "dislocation_vs_twin_wall.csv", lambda rows: [r for r in rows if r["defect_type"] == "dislocation_wall_h32_converged"][0].__setitem__("soft_zone_area_a2", "2.102222e+06")))
     make_case("t28_reintroduce_withdrawn_claim", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("disloc_wall_dTc_SCGL", 0.24314095414)))
     make_case("t29_noad_credit_removed", lambda t: edit_json(t, "analytic_certs.json", lambda d: d["background_sapriel_and_noad_fig9"].__setitem__("credited_orientation_argument", "anonymous")))
+
+    # 30-33: Revision 2 regression guards
+    make_case("t30_depol_57p5x_regression", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("hh_depol_supp_ins_x", 57.5)))
+    make_case("t31_mu_3d_nonzero_contrast", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("mu_3D_max_abs_diff", 1.0e-3)))
+    make_case("t32_to_p2_residual_nonzero", lambda t: edit_json(t, "analytic_certs.json", lambda d: d["theorem3_interior_and_eq5"].__setitem__("to_trace_P2_sympy_residual", "1")))
+    make_case("t33_split_mu_key_reintroduced", lambda t: edit_json(t, "sim_summary.json", lambda d: d.__setitem__("mu_star_perp_dTc_rel_n1e20", -0.38)))
 
     def tamper_manifest(repo_tmp):
         p = repo_tmp / "README.md"
@@ -371,7 +413,7 @@ def run_tamper_suite():
             p.write_text(p.read_text(encoding="utf-8") + "\nTAMPER\n", encoding="utf-8")
         else:
             (repo_tmp / "data" / "sim_summary.json").write_text("{}", encoding="utf-8")
-    make_case("t30_manifest_sha256_tamper", tamper_manifest, mode="manifest")
+    make_case("t34_manifest_sha256_tamper", tamper_manifest, mode="manifest")
 
     rejected = 0
     for name, fn, mode in cases:

@@ -39,7 +39,7 @@
     ]
   },
   "precision_dps": 80,
-  "schema": "pc2234-analytic-certs/2",
+  "schema": "pc2234-analytic-certs/3",
   "sympy_version": "1.14.0",
   "theorem1_lgd_audit_and_pt": {
     "Q11_sq_vs_table": {
@@ -303,12 +303,21 @@
       "lo": "0.66332495807107996982",
       "lo_float": 0.6633249580710799
     },
+    "slab_coulomb_integral_residual": "0",
+    "slab_to_P2_crossover_qd": {
+      "hi": "2.8214393721220788934",
+      "hi_float": 2.8214393721220787,
+      "lo": "2.8214393721220788934",
+      "lo_float": 2.8214393721220787
+    },
     "squid_8nm_to_20um_peak_ratio": {
       "hi": "0.0021276896404901119612",
       "hi_float": 0.002127689640490112,
       "lo": "0.0021276896404901119612",
       "lo_float": 0.002127689640490112
     },
-    "squid_contrast_below_0p003": true
+    "squid_contrast_below_0p003": true,
+    "to_trace_3d_spherical_residual": "0",
+    "to_trace_P2_sympy_residual": "0"
   }
 }
