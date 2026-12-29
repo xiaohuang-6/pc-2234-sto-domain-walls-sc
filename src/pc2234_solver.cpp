@@ -849,24 +849,35 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Dislocation wall vs single dislocation vs AFD twin wall (Hameed et al. 2022 Eqs. 1-3)
+    // Dislocation wall vs single dislocation vs AFD twin wall (Hameed et al. 2022 Eqs. 2-3).
+    // Strictly reproduces the dimensionless softening field r_min(x,y) and distinct softened
+    // areas (0 < r_min <= 0.5). Does NOT claim a quantitative dTc/Tc prediction: Hameed et al.
+    // (2022, Methods p. 18) note this mapping is model-dependent; illustrative pairing-map
+    // sensitivity columns (c_map = 0.25 vs 0.50) are provided solely to demonstrate non-uniqueness.
     long double disloc_single_area_a2 = 0.0L;
-    long double disloc_wall_dTc = 0.0L;
+    long double disloc_wall_period_area_a2 = 0.0L;
+    long double disloc_wall_eff_soft_width_a0 = 0.0L;
+    long double disloc_wall_patch17_area_a2 = 0.0L;
+    long double disloc_wall_conv_rmin_200nm = 0.0L;
+    long double disloc_wall_patch17_rmin_200nm = 0.0L;
+    long double disloc_wall_sens_c025 = 0.0L;
+    long double disloc_wall_sens_c050 = 0.0L;
+    long double disloc_single_sens_c025 = 0.0L;
+    long double disloc_single_sens_c050 = 0.0L;
     long double twin_wall_8nm_dTc_ref = bare_wall_8nm_100pct_dTc;
     {
         std::ofstream fp(out_dir / "dislocation_vs_twin_wall.csv");
-        fp << "defect_type,param_nm,soft_zone_area_a2,integrated_gamma_nm,r_min_at_core,"
-              "r_min_at_50nm,r_min_at_200nm,dTc_over_Tc_SCGL\n";
+        fp << "defect_type,model_kind,param_nm,n_dipoles,soft_zone_area_a2,eff_soft_width_a0,"
+              "r_min_at_1p5nm,r_min_at_10nm,r_min_at_50nm,r_min_at_200nm,"
+              "sens_dTc_c025,sens_dTc_c050,exact_bare_PT_dTc\n";
 
         // Hameed et al. (2022) Methods p. 18:
         // lambda1 = -5e3 meV^2, lambda2 = -2e4 meV^2, omega_T^2 = (2 meV)^2 = 4 meV^2, sigma = 0.24
         const long double lam1 = -5.0e3L, lam2 = -2.0e4L, wT2 = 4.0L;
         const long double sigma = 0.24L;
         const long double a0 = 0.3905L; // nm
-        // Single edge dislocation strain (unit Burgers vector b = (1,0) in units of a0,
-        // polar coords (r, theta) in units of a0):
-        //   exx = -(1/(2*pi*(1-sigma))) * (y*(3*x^2+y^2)/(x^2+y^2)^2) ... exact textbook edge!
-        //   Wait: compute directly by finite-difference of Hameed Eq. (3) complex displacement u(b, z)!
+        const long double hw = 32.0L;   // lattice units (wall dipole period = 2*hw = 64 a0)
+        // Compute strain directly by finite-difference of Hameed Eq. (3) complex displacement u(b, z).
         auto edge_strain = [&](long double x, long double y, long double bx, long double by,
                                long double& exx, long double& eyy) {
             auto disp = [&](long double dx, long double dy, long double& ux, long double& uy) {
@@ -874,18 +885,15 @@ int main(int argc, char** argv) {
                 if (r2 < 1.0e-4L) r2 = 1.0e-4L;
                 long double lnr = 0.5L * std::log(r2);
                 long double theta = std::atan2(dy, dx);
-                // u1 = -(i b)/(2 pi) (ln r + i theta) = (b theta - i b ln r)/(2 pi)
                 long double c1 = 1.0L / (2.0L * PI);
                 long double c2 = 1.0L / (4.0L * (1.0L - sigma) * 2.0L * PI);
                 long double u1x = c1 * (bx * theta + by * lnr);
                 long double u1y = c1 * (by * theta - bx * lnr);
-                // u2 = i b * 2 ln r / (4(1-sigma) 2 pi)
                 long double u2x = -2.0L * c2 * by * lnr;
                 long double u2y =  2.0L * c2 * bx * lnr;
-                // u3 = -i conj(b) * (z/conj(z)) / (4(1-sigma) 2 pi)
                 long double zr = (dx * dx - dy * dy) / r2;
                 long double zi = (2.0L * dx * dy) / r2;
-                long double cr = bx * zr + by * zi;   // conj(b) * z/conj(z)
+                long double cr = bx * zr + by * zi;
                 long double ci = bx * zi - by * zr;
                 long double u3x = c2 * ci;
                 long double u3y = -c2 * cr;
@@ -913,106 +921,172 @@ int main(int argc, char** argv) {
             return std::min({rx, ry, rz});
         };
 
-        // Integrate softened area (0 < r_min <= 0.5) for single edge dislocation b=(1,1) in lattice units
-        long double area_a2 = 0.0L;
-        const int Mgrid = 180;
-        const long double Rmax = 1200.0L; // units of a0 (~470 nm)
-        const long double da_cell = (2.0L * Rmax) / static_cast<long double>(Mgrid);
-        for (int ix = 0; ix < Mgrid; ++ix) {
-            long double x = -Rmax + (ix + 0.5L) * da_cell;
-            for (int iy = 0; iy < Mgrid; ++iy) {
-                long double y = -Rmax + (iy + 0.5L) * da_cell;
-                long double exx = 0.0L, eyy = 0.0L;
-                edge_strain(x, y, 1.0L, 1.0L, exx, eyy);
-                long double rm = local_rmin(exx, eyy);
-                if (rm > 0.0L && rm <= 0.5L) area_a2 += da_cell * da_cell;
+        // 1. Single edge dislocation b=(1,1) in lattice units: full 2D softened area (0 < r_min <= 0.5).
+        long double area_single_a2 = 0.0L;
+        {
+            const int Mgrid = 180;
+            const long double Rmax = 1200.0L; // units of a0 (~470 nm)
+            const long double da_cell = (2.0L * Rmax) / static_cast<long double>(Mgrid);
+            for (int ix = 0; ix < Mgrid; ++ix) {
+                long double x = -Rmax + (ix + 0.5L) * da_cell;
+                for (int iy = 0; iy < Mgrid; ++iy) {
+                    long double y = -Rmax + (iy + 0.5L) * da_cell;
+                    long double exx = 0.0L, eyy = 0.0L;
+                    edge_strain(x, y, 1.0L, 1.0L, exx, eyy);
+                    long double rm = local_rmin(exx, eyy);
+                    if (rm > 0.0L && rm <= 0.5L) area_single_a2 += da_cell * da_cell;
+                }
             }
         }
-        disloc_single_area_a2 = area_a2;
+        disloc_single_area_a2 = area_single_a2;
 
-        // Dislocation wall: sum dipole pairs at z_n = i*(h/2 + 2 h n), z'_n = i*(-h/2 + 2 h n), n=-8..8
-        // with h=32 a0, |b|=2*sqrt(2) (matching Hameed Methods p. 17). Evaluate off the exact y=0
-        // dipole cancellation node at y_cut = 0.25*h so the transverse field is nonzero.
-        auto wall_rmin_at_x = [&](long double x_nm) {
-            long double x = x_nm / a0;
-            long double y_cut = 8.0L; // 0.25 * h (generic transverse cut)
+        // Helper: dipole wall with (2*n_half + 1) dipole pairs at z_n = i*(hw/2 + 2*hw*n), z'_n = i*(-hw/2 + 2*hw*n).
+        auto wall_rmin_xy = [&](long double x_a0, long double y_a0, int n_half) {
             long double exx_tot = 0.0L, eyy_tot = 0.0L;
-            const long double hw = 32.0L;
-            for (int n = -8; n <= 8; ++n) {
+            for (int n = -n_half; n <= n_half; ++n) {
                 long double e1x = 0.0L, e1y = 0.0L, e2x = 0.0L, e2y = 0.0L;
-                edge_strain(x, y_cut - (0.5L * hw + 2.0L * hw * n), 2.0L, 2.0L, e1x, e1y);
-                edge_strain(x, y_cut - (-0.5L * hw + 2.0L * hw * n), 2.0L, -2.0L, e2x, e2y);
+                edge_strain(x_a0, y_a0 - (0.5L * hw + 2.0L * hw * n), 2.0L, 2.0L, e1x, e1y);
+                edge_strain(x_a0, y_a0 - (-0.5L * hw + 2.0L * hw * n), 2.0L, -2.0L, e2x, e2y);
                 exx_tot += e1x + e2x;
                 eyy_tot += e1y + e2y;
             }
             return local_rmin(exx_tot, eyy_tot);
         };
 
-        // Build 1D SC-GL pairing profile across dislocation wall:
-        // Soft-mode enhancement delta_alpha(s) = min(1.5, 0.5*(1/r_min - 1)) where r_min > 0.05,
-        // and FE core suppression (-0.5) where r_min <= 0.
+        // Helper: compute wall's OWN softened area (0 < r_min <= 0.5) over one exact repeat period y in [-hw, hw].
+        auto wall_period_soft_area = [&](int n_half, long double xmax_a0, int Nx, int Ny) {
+            long double dx = (2.0L * xmax_a0) / static_cast<long double>(Nx);
+            long double dy = (2.0L * hw) / static_cast<long double>(Ny);
+            long double area = 0.0L;
+            for (int ix = 0; ix < Nx; ++ix) {
+                long double x = -xmax_a0 + (ix + 0.5L) * dx;
+                for (int iy = 0; iy < Ny; ++iy) {
+                    long double y = -hw + (iy + 0.5L) * dy;
+                    long double rm = wall_rmin_xy(x, y, n_half);
+                    if (rm > 0.0L && rm <= 0.5L) area += dx * dy;
+                }
+            }
+            return area;
+        };
+
+        // Helper: illustrative underived pairing-map sensitivity (NOT a physical claim).
         const std::size_t NS = 1601;
         const long double L_nm = 800.0L, ds = (2.0L * L_nm) / static_cast<long double>(NS - 1);
-        std::vector<long double> prof_dw(NS, 0.0L);
-        long double gamma_dw = 0.0L;
-        for (std::size_t i = 0; i < NS; ++i) {
-            long double s = -L_nm + static_cast<long double>(i) * ds;
-            long double rm = wall_rmin_at_x(std::fabsl(s) < 1.5L ? 1.5L : s);
-            long double da = (rm <= 0.0L) ? -0.5L : std::min(1.5L, 0.5L * (1.0L / std::max(rm, 0.1L) - 1.0L));
-            prof_dw[i] = da;
-            gamma_dw += da * ds;
-        }
-        disloc_wall_dTc = solve_scgl_dTc(prof_dw, ds, 100.0L);
-        long double r_core = wall_rmin_at_x(1.5L);
-        long double r_50 = wall_rmin_at_x(50.0L);
-        long double r_200 = wall_rmin_at_x(200.0L);
-        fp << "dislocation_wall_h32," << fmt_fix(32.0L * a0, 3) << ","
-           << fmt_sci(area_a2, 6) << "," << fmt_fix(gamma_dw, 4) << ","
-           << fmt_sci(r_core, 6) << "," << fmt_sci(r_50, 6) << ","
-           << fmt_sci(r_200, 6) << "," << fmt_sci(disloc_wall_dTc, 8) << "\n";
+        auto eval_sens_map = [&](auto rmin_fn, long double c_map) {
+            std::vector<long double> prof(NS, 0.0L);
+            for (std::size_t i = 0; i < NS; ++i) {
+                long double s = -L_nm + static_cast<long double>(i) * ds;
+                long double rm = rmin_fn(std::fabsl(s) < 1.5L ? 1.5L : s);
+                prof[i] = (rm <= 0.0L) ? -0.5L : std::min(1.5L, c_map * (1.0L / std::max(rm, 0.1L) - 1.0L));
+            }
+            return solve_scgl_dTc(prof, ds, 100.0L);
+        };
 
-        // Compare against single edge dislocation linecut & AFD twin walls (2 nm, 8 nm)
-        long double e50x = 0.0L, e50y = 0.0L, e200x = 0.0L, e200y = 0.0L, ecx = 0.0L, ecy = 0.0L;
-        edge_strain(1.5L / a0, 0.0L, 1.0L, 1.0L, ecx, ecy);
-        edge_strain(50.0L / a0, 0.0L, 1.0L, 1.0L, e50x, e50y);
-        edge_strain(200.0L / a0, 0.0L, 1.0L, 1.0L, e200x, e200y);
-        std::vector<long double> prof_sd(NS, 0.0L);
-        long double gamma_sd = 0.0L;
-        for (std::size_t i = 0; i < NS; ++i) {
-            long double s = -L_nm + static_cast<long double>(i) * ds;
-            long double exx = 0.0L, eyy = 0.0L;
-            edge_strain((std::fabsl(s) < 1.5L ? 1.5L : s) / a0, 0.0L, 1.0L, 1.0L, exx, eyy);
-            long double rm = local_rmin(exx, eyy);
-            long double da = (rm <= 0.0L) ? -0.5L : std::min(1.5L, 0.5L * (1.0L / std::max(rm, 0.1L) - 1.0L));
-            prof_sd[i] = da;
-            gamma_sd += da * ds;
+        // 2. Converged dislocation wall (n = -200..200, 401 dipole pairs; approaches infinite wall).
+        {
+            const int n_half = 200;
+            const long double y_cut = 8.0L; // 0.25 * hw (off exact y=0 cancellation line)
+            long double area_conv = wall_period_soft_area(n_half, 240.0L, 120, 32);
+            long double eff_w = area_conv / (2.0L * hw);
+            long double r_1p5 = wall_rmin_xy(1.5L / a0, y_cut, n_half);
+            long double r_10 = wall_rmin_xy(10.0L / a0, y_cut, n_half);
+            long double r_50 = wall_rmin_xy(50.0L / a0, y_cut, n_half);
+            long double r_200 = wall_rmin_xy(200.0L / a0, y_cut, n_half);
+            auto fn = [&](long double x_nm) { return wall_rmin_xy(x_nm / a0, y_cut, n_half); };
+            long double s025 = eval_sens_map(fn, 0.25L);
+            long double s050 = eval_sens_map(fn, 0.50L);
+            disloc_wall_period_area_a2 = area_conv;
+            disloc_wall_eff_soft_width_a0 = eff_w;
+            disloc_wall_conv_rmin_200nm = r_200;
+            disloc_wall_sens_c025 = s025;
+            disloc_wall_sens_c050 = s050;
+            fp << "dislocation_wall_h32_converged,ansatz_sensitivity_only," << fmt_fix(hw * a0, 3) << ","
+               << (2 * n_half + 1) << "," << fmt_sci(area_conv, 6) << "," << fmt_fix(eff_w, 4) << ","
+               << fmt_sci(r_1p5, 6) << "," << fmt_sci(r_10, 6) << ","
+               << fmt_sci(r_50, 6) << "," << fmt_sci(r_200, 6) << ","
+               << fmt_sci(s025, 8) << "," << fmt_sci(s050, 8) << ",0.00000000e+00\n";
         }
-        long double dTc_sd = solve_scgl_dTc(prof_sd, ds, 100.0L);
-        fp << "single_edge_dislocation," << fmt_fix(a0 * std::sqrt(2.0L), 4) << ","
-           << fmt_sci(area_a2, 6) << "," << fmt_fix(gamma_sd, 4) << ","
-           << fmt_sci(local_rmin(ecx, ecy), 6) << "," << fmt_sci(local_rmin(e50x, e50y), 6) << ","
-           << fmt_sci(local_rmin(e200x, e200y), 6) << "," << fmt_sci(dTc_sd, 8) << "\n";
 
-        fp << "afd_twin_wall_2nm,1.000,0.0,2.0000,0.50,1.00,1.00," << fmt_sci(bare_wall_2nm_100pct_dTc, 8) << "\n";
-        fp << "afd_twin_wall_8nm,4.000,0.0,8.0000,0.50,1.00,1.00," << fmt_sci(twin_wall_8nm_dTc_ref, 8) << "\n";
+        // 3. Finite 17-dipole patch (n = -8..8): diagnostic comparison revealing truncation artifact.
+        {
+            const int n_half = 8;
+            const long double y_cut = 8.0L;
+            long double area_p17 = wall_period_soft_area(n_half, 400.0L, 160, 32);
+            long double eff_w = area_p17 / (2.0L * hw);
+            long double r_1p5 = wall_rmin_xy(1.5L / a0, y_cut, n_half);
+            long double r_10 = wall_rmin_xy(10.0L / a0, y_cut, n_half);
+            long double r_50 = wall_rmin_xy(50.0L / a0, y_cut, n_half);
+            long double r_200 = wall_rmin_xy(200.0L / a0, y_cut, n_half);
+            auto fn = [&](long double x_nm) { return wall_rmin_xy(x_nm / a0, y_cut, n_half); };
+            long double s025 = eval_sens_map(fn, 0.25L);
+            long double s050 = eval_sens_map(fn, 0.50L);
+            disloc_wall_patch17_area_a2 = area_p17;
+            disloc_wall_patch17_rmin_200nm = r_200;
+            fp << "dislocation_wall_h32_patch17,ansatz_sensitivity_only," << fmt_fix(hw * a0, 3) << ","
+               << (2 * n_half + 1) << "," << fmt_sci(area_p17, 6) << "," << fmt_fix(eff_w, 4) << ","
+               << fmt_sci(r_1p5, 6) << "," << fmt_sci(r_10, 6) << ","
+               << fmt_sci(r_50, 6) << "," << fmt_sci(r_200, 6) << ","
+               << fmt_sci(s025, 8) << "," << fmt_sci(s050, 8) << ",0.00000000e+00\n";
+        }
+
+        // 4. Single edge dislocation linecut (b=(1,1), polynomial 1/r decay).
+        {
+            auto fn = [&](long double x_nm) {
+                long double exx = 0.0L, eyy = 0.0L;
+                edge_strain(x_nm / a0, 0.0L, 1.0L, 1.0L, exx, eyy);
+                return local_rmin(exx, eyy);
+            };
+            long double s025 = eval_sens_map(fn, 0.25L);
+            long double s050 = eval_sens_map(fn, 0.50L);
+            disloc_single_sens_c025 = s025;
+            disloc_single_sens_c050 = s050;
+            fp << "single_edge_dislocation,ansatz_sensitivity_only," << fmt_fix(a0 * std::sqrt(2.0L), 4) << ",1,"
+               << fmt_sci(area_single_a2, 6) << ",0.0000,"
+               << fmt_sci(fn(1.5L), 6) << "," << fmt_sci(fn(10.0L), 6) << ","
+               << fmt_sci(fn(50.0L), 6) << "," << fmt_sci(fn(200.0L), 6) << ","
+               << fmt_sci(s025, 8) << "," << fmt_sci(s050, 8) << ",0.00000000e+00\n";
+        }
+
+        // 5. Bare AFD twin-wall exact Poschl-Teller references (delta_alpha_0 = 1, xi_GL = 100 nm).
+        fp << "afd_twin_wall_2nm,exact_PT_da1_ref,1.000,0,0.000000e+00," << fmt_fix(2.0L / a0, 4)
+           << ",0.500000e+00,1.000000e+00,1.000000e+00,1.000000e+00,0.00000000e+00,0.00000000e+00,"
+           << fmt_sci(bare_wall_2nm_100pct_dTc, 8) << "\n";
+        fp << "afd_twin_wall_8nm,exact_PT_da1_ref,4.000,0,0.000000e+00," << fmt_fix(8.0L / a0, 4)
+           << ",0.500000e+00,1.000000e+00,1.000000e+00,1.000000e+00,0.00000000e+00,0.00000000e+00,"
+           << fmt_sci(twin_wall_8nm_dTc_ref, 8) << "\n";
     }
 
     // -------------------------------------------------------------------------
     // Module 4: Domain-Interior Mechanism Comparison (Noad et al. 2016 Test)
     // -------------------------------------------------------------------------
-    long double mu_star_static_dTc_rel_max = 0.0L;
+    // Exact crystallographic permittivity assignment for (001) layered STO:
+    //   Z domain (c axis normal to layer, "a-a"):  eps_perp = eps_c (~11000), eps_par = eps_a (~25000)
+    //   X/Y domain (c axis in layer, "a-c"):      eps_perp = eps_a (~25000),
+    //                                             eps_par  = sqrt(eps_a*eps_c) (geom) or (eps_a+eps_c)/2 (arith)
+    long double mu_star_perp_dTc_rel_n1e20 = 0.0L;
+    long double mu_star_perp_dTc_rel_max_abs = 0.0L;
+    long double mu_star_par_geom_dTc_rel_n1e20 = 0.0L;
+    long double mu_star_par_avg_dTc_rel_n1e20 = 0.0L;
+    long double mu_star_par_dTc_rel_max = 0.0L;
     long double lst_omega_ratio = 0.0L;
     long double fh_z0_ratio = 0.0L;
+    long double fh_n3D_eff_ratio = 0.0L;
     {
         std::ofstream fp(out_dir / "interior_mechanisms.csv");
-        fp << "n_cm3,EF_meV,omega_TO1_meV,eps_a_eff,eps_c_eff,eps_ac_geom,omega_Eu_over_A2u,"
-              "mu_static_Z,mu_static_XY,dTc_rel_mu_static,dTc_rel_mu_epsinf,"
-              "z0_Z_over_XY,dTc_rel_LST_lambda2,dTc_rel_LST_linear\n";
+        fp << "n_cm3,EF_meV,omega_TO1_meV,eps_perp_Z,eps_perp_XY,eps_par_XY_geom,eps_par_XY_avg,"
+              "omega_Eu_over_A2u,mu_static_perp_Z,mu_static_perp_XY,dTc_rel_mu_static_perp,"
+              "mu_static_par_Z,mu_static_par_XY_geom,dTc_rel_mu_static_par_geom,dTc_rel_mu_static_par_avg,"
+              "dTc_rel_mu_epsinf,z0_Z_over_XY,n3D_eff_Z_over_XY,"
+              "dTc_rel_LST_perp_lambda2,dTc_rel_LST_perp_linear,"
+              "dTc_rel_LST_par_lambda2,dTc_rel_LST_par_linear\n";
 
         const long double eps_a0 = 25000.0L, eps_c0 = 11000.0L;
         const long double eps_geom0 = std::sqrt(eps_a0 * eps_c0);
+        const long double eps_avg0 = 0.5L * (eps_a0 + eps_c0);
         lst_omega_ratio = std::sqrt(eps_c0 / eps_a0);
-        fh_z0_ratio = std::cbrt(eps_a0 / eps_geom0);
+        // Out-of-plane Fang-Howard confinement z0 ~ eps_perp^(1/3): Z has eps_c, X/Y has eps_a.
+        fh_z0_ratio = std::cbrt(eps_c0 / eps_a0);
+        fh_n3D_eff_ratio = 1.0L / fh_z0_ratio;
 
         const long double ns[] = {1.0e17L, 3.0e17L, 1.0e18L, 3.0e18L, 1.0e19L, 3.0e19L, 1.0e20L, 3.0e20L, 1.0e21L};
         for (long double n : ns) {
@@ -1023,53 +1097,84 @@ int main(int argc, char** argv) {
             long double damp = 1.0L / (wTO * wTO);
             long double eps_a = eps_a0 * damp;
             long double eps_c = eps_c0 * damp;
-            long double eps_geom = std::sqrt(eps_a * eps_c);
+            long double eps_perp_Z = eps_c;
+            long double eps_perp_XY = eps_a;
+            long double eps_par_Z = eps_a;
+            long double eps_par_XY_geom = std::sqrt(eps_a * eps_c);
+            long double eps_par_XY_avg = 0.5L * (eps_a + eps_c);
+            (void)eps_geom0;
+            (void)eps_avg0;
 
             long double kF = std::cbrt(3.0L * PI * PI * n * 1.0e6L);
-            long double kTF_a = thomas_fermi_kappa(n, eps_a, m_star_ratio);
-            long double kTF_g = thomas_fermi_kappa(n, eps_geom, m_star_ratio);
-            // Exact s-wave angular average of screened Coulomb: mu = (kTF^2 / (8 kF^2)) * ln(1 + 4 kF^2 / kTF^2)
-            auto mu_rpa = [&](long double kTF) {
+            auto mu_rpa = [&](long double eps_val) {
+                long double kTF = thomas_fermi_kappa(n, eps_val, m_star_ratio);
                 long double x = (4.0L * kF * kF) / (kTF * kTF);
                 return 0.5L * (1.0L / x) * std::log(1.0L + x);
             };
-            long double mu_Z = mu_rpa(kTF_a);
-            long double mu_XY = mu_rpa(kTF_g);
             // Morel-Anderson with omega_LO = 98.1 meV (Gastiasoro Table I):
-            // adiabatic TAM suppression vanishes for EF <= omega_LO.
+            // adiabatic Tolmachev-Anderson-Morel suppression vanishes for EF <= omega_LO.
             long double log_rat = (EF > 98.1L) ? std::log(EF / 98.1L) : 0.0L;
             auto mu_star_fn = [&](long double mu) {
                 long double denom = 1.0L + mu * log_rat;
                 return (denom > 0.1L) ? (mu / denom) : mu;
             };
-            long double ms_Z = mu_star_fn(mu_Z);
-            long double ms_XY = mu_star_fn(mu_XY);
-            // McMillan-style relative shift dTc/Tc ~ -(1/lambda_eff^2) * d(mu*) at lambda_0 = 0.25
-            long double lam0 = 0.25L;
-            long double dTc_mu_static = (ms_XY - ms_Z) / ((lam0 - ms_Z) * (lam0 - ms_XY));
-            if (std::fabsl(dTc_mu_static) < 5.0L) {
-                mu_star_static_dTc_rel_max = std::max(mu_star_static_dTc_rel_max, std::fabsl(dTc_mu_static));
+            // BCS/McMillan relative shift (T_c^Z - T_c^{XY}) / T_c^{XY} at lambda_0 = 0.25:
+            const long double lam0 = 0.25L;
+            auto dTc_from_ms = [&](long double ms_Z, long double ms_XY) {
+                return std::exp(-1.0L / (lam0 - ms_Z) + 1.0L / (lam0 - ms_XY)) - 1.0L;
+            };
+
+            // (a) Out-of-plane permittivity: eps_perp_Z = eps_c < eps_perp_XY = eps_a => NEGATIVE (favors X/Y)
+            long double mu_perp_Z = mu_rpa(eps_perp_Z);
+            long double mu_perp_XY = mu_rpa(eps_perp_XY);
+            long double dTc_mu_perp = dTc_from_ms(mu_star_fn(mu_perp_Z), mu_star_fn(mu_perp_XY));
+
+            // (b) In-plane permittivity (Noad 2016 p. 7): eps_par_Z = eps_a > eps_par_XY => POSITIVE (favors Z)
+            long double mu_par_Z = mu_rpa(eps_par_Z);
+            long double mu_par_XY_geom = mu_rpa(eps_par_XY_geom);
+            long double mu_par_XY_avg = mu_rpa(eps_par_XY_avg);
+            long double dTc_mu_par_geom = dTc_from_ms(mu_star_fn(mu_par_Z), mu_star_fn(mu_par_XY_geom));
+            long double dTc_mu_par_avg = dTc_from_ms(mu_star_fn(mu_par_Z), mu_star_fn(mu_par_XY_avg));
+
+            if (std::fabsl(n - 1.0e20L) < 1.0e15L) {
+                mu_star_perp_dTc_rel_n1e20 = dTc_mu_perp;
+                mu_star_par_geom_dTc_rel_n1e20 = dTc_mu_par_geom;
+                mu_star_par_avg_dTc_rel_n1e20 = dTc_mu_par_avg;
             }
-            // High-frequency eps_inf = 5.5 control (uncorrelated with tetragonal c axis -> ~0%)
+            mu_star_perp_dTc_rel_max_abs = std::max(mu_star_perp_dTc_rel_max_abs, std::fabsl(dTc_mu_perp));
+            mu_star_par_dTc_rel_max = std::max(mu_star_par_dTc_rel_max, dTc_mu_par_geom);
+
+            // High-frequency eps_inf = 5.5 control (uncorrelated with tetragonal c axis -> 0%)
             long double dTc_mu_inf = 0.0L;
-            // LST soft-TO mode shift: in-plane Eu mode softened by sqrt(eps_c/eps_a) vs A2u.
-            // Relative effective coupling difference between Z (both in-plane E_u active) and X/Y (one E_u + one A_2u)
-            long double w_av_Z = 1.0L;
-            long double w_av_XY = 0.5L * (1.0L + std::sqrt(eps_a / eps_c));
-            // For lambda ~ omega_TO^-2 with McMillan Tc ~ exp(-1/lambda):
-            long double lam_Z = lam0;
-            long double lam_XY_2 = lam0 * (w_av_Z * w_av_Z) / (w_av_XY * w_av_XY);
-            long double dTc_lst2 = std::exp(-1.0L / lam_Z + 1.0L / lam_XY_2) - 1.0L;
-            // Linear scaling (e.g. Rashba/two-TO prefactor ~ omega_TO^-1):
-            long double dTc_lst1 = (w_av_XY / w_av_Z) - 1.0L;
+
+            // (c) LST soft-TO mode shifts (T_c^Z - T_c^{XY}) / T_c^{XY}:
+            // Out-of-plane TO: Z has A_2u (hard, eps_c), X/Y has E_u (soft, eps_a) => NEGATIVE (favors X/Y)
+            long double w_perp_rat_Z_over_XY = std::sqrt(eps_a / eps_c); // > 1
+            long double lam_perp_XY = lam0;
+            long double lam_perp_Z_2 = lam0 * (eps_c / eps_a);
+            long double dTc_lst_perp2 = std::exp(-1.0L / lam_perp_Z_2 + 1.0L / lam_perp_XY) - 1.0L;
+            long double dTc_lst_perp1 = (1.0L / w_perp_rat_Z_over_XY) - 1.0L; // sqrt(eps_c/eps_a) - 1
+
+            // In-plane TO average: Z has two E_u (soft), X/Y has one E_u + one A_2u => POSITIVE (favors Z)
+            long double w_par_Z = 1.0L;
+            long double w_par_XY = 0.5L * (1.0L + std::sqrt(eps_a / eps_c));
+            long double lam_par_Z = lam0;
+            long double lam_par_XY_2 = lam0 * (w_par_Z * w_par_Z) / (w_par_XY * w_par_XY);
+            long double dTc_lst_par2 = std::exp(-1.0L / lam_par_Z + 1.0L / lam_par_XY_2) - 1.0L;
+            long double dTc_lst_par1 = (w_par_XY / w_par_Z) - 1.0L;
 
             fp << fmt_sci(n, 2) << "," << fmt_fix(EF, 4) << "," << fmt_fix(wTO, 4) << ","
-               << fmt_fix(eps_a, 2) << "," << fmt_fix(eps_c, 2) << "," << fmt_fix(eps_geom, 2) << ","
+               << fmt_fix(eps_perp_Z, 2) << "," << fmt_fix(eps_perp_XY, 2) << ","
+               << fmt_fix(eps_par_XY_geom, 2) << "," << fmt_fix(eps_par_XY_avg, 2) << ","
                << fmt_fix(lst_omega_ratio, 6) << ","
-               << fmt_sci(mu_Z, 8) << "," << fmt_sci(mu_XY, 8) << ","
-               << fmt_sci(dTc_mu_static, 8) << "," << fmt_sci(dTc_mu_inf, 4) << ","
-               << fmt_fix(fh_z0_ratio, 6) << ","
-               << fmt_sci(dTc_lst2, 8) << "," << fmt_sci(dTc_lst1, 8) << "\n";
+               << fmt_sci(mu_perp_Z, 8) << "," << fmt_sci(mu_perp_XY, 8) << ","
+               << fmt_sci(dTc_mu_perp, 8) << ","
+               << fmt_sci(mu_par_Z, 8) << "," << fmt_sci(mu_par_XY_geom, 8) << ","
+               << fmt_sci(dTc_mu_par_geom, 8) << "," << fmt_sci(dTc_mu_par_avg, 8) << ","
+               << fmt_sci(dTc_mu_inf, 4) << ","
+               << fmt_fix(fh_z0_ratio, 6) << "," << fmt_fix(fh_n3D_eff_ratio, 6) << ","
+               << fmt_sci(dTc_lst_perp2, 8) << "," << fmt_sci(dTc_lst_perp1, 8) << ","
+               << fmt_sci(dTc_lst_par2, 8) << "," << fmt_sci(dTc_lst_par1, 8) << "\n";
         }
     }
 
@@ -1160,8 +1265,17 @@ int main(int argc, char** argv) {
            << "  \"bare_wall_2nm_100pct_dTc\": " << fmt_sci(bare_wall_2nm_100pct_dTc, 10) << ",\n"
            << "  \"bare_wall_8nm_100pct_dTc\": " << fmt_sci(bare_wall_8nm_100pct_dTc, 10) << ",\n"
            << "  \"disloc_single_area_a2\": " << fmt_sci(disloc_single_area_a2, 8) << ",\n"
-           << "  \"disloc_wall_dTc_SCGL\": " << fmt_sci(disloc_wall_dTc, 10) << ",\n"
+           << "  \"disloc_single_sens_c025\": " << fmt_sci(disloc_single_sens_c025, 10) << ",\n"
+           << "  \"disloc_single_sens_c050\": " << fmt_sci(disloc_single_sens_c050, 10) << ",\n"
+           << "  \"disloc_wall_conv_rmin_200nm\": " << fmt_sci(disloc_wall_conv_rmin_200nm, 8) << ",\n"
+           << "  \"disloc_wall_eff_soft_width_a0\": " << fmt_fix(disloc_wall_eff_soft_width_a0, 4) << ",\n"
+           << "  \"disloc_wall_patch17_area_a2\": " << fmt_sci(disloc_wall_patch17_area_a2, 8) << ",\n"
+           << "  \"disloc_wall_patch17_rmin_200nm\": " << fmt_sci(disloc_wall_patch17_rmin_200nm, 8) << ",\n"
+           << "  \"disloc_wall_period_area_a2\": " << fmt_sci(disloc_wall_period_area_a2, 8) << ",\n"
+           << "  \"disloc_wall_sens_c025\": " << fmt_sci(disloc_wall_sens_c025, 10) << ",\n"
+           << "  \"disloc_wall_sens_c050\": " << fmt_sci(disloc_wall_sens_c050, 10) << ",\n"
            << "  \"domain_plateau_95_Ld_over_xiGL\": " << fmt_fix(domain_plateau_95_ratio, 3) << ",\n"
+           << "  \"fh_n3D_eff_Z_over_XY\": " << fmt_fix(fh_n3D_eff_ratio, 8) << ",\n"
            << "  \"fh_z0_Z_over_XY\": " << fmt_fix(fh_z0_ratio, 8) << ",\n"
            << "  \"hh_Ppar_4K_uC_cm2\": " << fmt_sci(hh_Ppar_4K_uC_cm2, 10) << ",\n"
            << "  \"hh_Pperp_ins_4K_uC_cm2\": " << fmt_sci(hh_Pperp_ins_4K_uC_cm2, 10) << ",\n"
@@ -1173,7 +1287,11 @@ int main(int argc, char** argv) {
            << "  \"max_pt_polar_rel_err\": " << fmt_sci(max_pt_polar_rel_err, 6) << ",\n"
            << "  \"max_pt_scgl_rel_err\": " << fmt_sci(max_pt_scgl_rel_err, 6) << ",\n"
            << "  \"max_wall_residual\": " << fmt_sci(max_wall_residual, 6) << ",\n"
-           << "  \"mu_star_static_dTc_rel_max\": " << fmt_sci(mu_star_static_dTc_rel_max, 8) << ",\n"
+           << "  \"mu_star_par_avg_dTc_rel_n1e20\": " << fmt_sci(mu_star_par_avg_dTc_rel_n1e20, 8) << ",\n"
+           << "  \"mu_star_par_dTc_rel_max\": " << fmt_sci(mu_star_par_dTc_rel_max, 8) << ",\n"
+           << "  \"mu_star_par_geom_dTc_rel_n1e20\": " << fmt_sci(mu_star_par_geom_dTc_rel_n1e20, 8) << ",\n"
+           << "  \"mu_star_perp_dTc_rel_max_abs\": " << fmt_sci(mu_star_perp_dTc_rel_max_abs, 8) << ",\n"
+           << "  \"mu_star_perp_dTc_rel_n1e20\": " << fmt_sci(mu_star_perp_dTc_rel_n1e20, 8) << ",\n"
            << "  \"pai_w1_to_w3_Ic_ratio\": " << fmt_fix(pai_w1_to_w3_Ic_ratio, 4) << ",\n"
            << "  \"squid_fwhm_dom20_um\": " << fmt_fix(squid_fwhm_dom20_um, 4) << ",\n"
            << "  \"squid_fwhm_wall8nm_um\": " << fmt_fix(squid_fwhm_wall8nm_um, 4) << ",\n"

@@ -141,6 +141,8 @@ def theorem1_sapriel_angles():
     theta_180_deg = iv_const(180) - theta_110_deg
 
     return {
+        "role": "background_verification_not_new_theorem",
+        "credited_orientation_argument": "Noad et al. (2016), arXiv:1605.08418v2, Sec. III p. 5 & Appendix F Fig. 9 p. 12",
         "sapriel_ZX_residual": str(sp.simplify(d_ZX)),
         "sapriel_ZY_residual": str(sp.simplify(d_ZY)),
         "sapriel_XY_residual": str(sp.simplify(d_XY)),
@@ -349,18 +351,28 @@ def theorem3_scgl_dilution_bounds():
 
 
 def theorem4_interior_and_eq5_audit():
-    """Certified Arb enclosures for Noad 2016 dielectric anisotropy mechanisms
-    and Gastiasoro 2020 Eq. (5) gamma_n unit audit.
+    """Certified Arb enclosures for corrected domain-interior dielectric anisotropy
+    (out-of-plane eps_perp vs in-plane eps_par) and Gastiasoro 2020 Eq. (5) gamma_n unit audit.
     """
     eps_a = iv_const(25000)
     eps_c = iv_const(11000)
-    eps_geom = iv_sqrt(eps_a * eps_c)
-    eps_avg = iv_const((1, 2)) * (eps_a + eps_c)
+    # Out-of-plane permittivity for (001) layer:
+    #   Z domain (c normal to layer, "a-a"):  eps_perp = eps_c (~11000)
+    #   X/Y domain (c in plane, "a-c"):       eps_perp = eps_a (~25000)
+    eps_perp_Z = eps_c
+    eps_perp_XY = eps_a
+    # In-plane permittivity (Noad et al. 2016 p. 7):
+    #   Z domain: eps_par = eps_a (~25000)
+    #   X/Y domain: geometric mean sqrt(eps_a*eps_c) or arithmetic mean (eps_a+eps_c)/2
+    eps_par_Z = eps_a
+    eps_par_XY_geom = iv_sqrt(eps_a * eps_c)
+    eps_par_XY_avg = iv_const((1, 2)) * (eps_a + eps_c)
 
     lst_ratio = iv_sqrt(eps_c / eps_a)
-    # Fang-Howard variational confinement length z0 ~ eps_perp^(1/3)
-    fh_z0_geom = iv_exp(iv_const((1, 3)) * iv_log(eps_a / eps_geom))
-    fh_z0_avg = iv_exp(iv_const((1, 3)) * iv_log(eps_a / eps_avg))
+    # Fang-Howard variational confinement length z0 ~ eps_perp^(1/3):
+    fh_z0_Z_over_XY = iv_exp(iv_const((1, 3)) * iv_log(eps_perp_Z / eps_perp_XY))
+    fh_n3D_Z_over_XY = iv_const(1) / fh_z0_Z_over_XY
+    fh_E0_Z_over_XY = fh_n3D_Z_over_XY * fh_n3D_Z_over_XY
 
     # SymPy proof of Fang-Howard variational minimization E(b) = hbar^2 b^2/(8 m*) + 3 e^2 n / (4 eps_0 eps b)
     b, h_s, m_s, e_s, n_s, ep_s = sp.symbols("b h m e n eps", positive=True)
@@ -392,10 +404,14 @@ def theorem4_interior_and_eq5_audit():
 
     return {
         "eps_a_over_eps_c": iv_bounds(eps_a / eps_c),
+        "eps_perp_Z_over_XY": iv_bounds(eps_perp_Z / eps_perp_XY),
+        "eps_par_Z_over_XY_geom": iv_bounds(eps_par_Z / eps_par_XY_geom),
+        "eps_par_Z_over_XY_avg": iv_bounds(eps_par_Z / eps_par_XY_avg),
         "lst_omega_Eu_over_A2u": iv_bounds(lst_ratio),
         "fang_howard_z0_exponent_sympy": str(z0_exp),
-        "fh_z0_Z_over_XY_geom": iv_bounds(fh_z0_geom),
-        "fh_z0_Z_over_XY_avg": iv_bounds(fh_z0_avg),
+        "fh_z0_Z_over_XY": iv_bounds(fh_z0_Z_over_XY),
+        "fh_n3D_eff_Z_over_XY": iv_bounds(fh_n3D_Z_over_XY),
+        "fh_E0_Z_over_XY": iv_bounds(fh_E0_Z_over_XY),
         "eq5_wTO1_n1e20_naive_meV": iv_bounds(w_naive_meV),
         "eq5_wTO1_n1e20_spectro_meV": iv_bounds(w_spectro_meV),
         "eq5_naive_exceeds_LO1_21p3meV": iv_lt(iv_const((213, 10)), w_naive_meV),
@@ -445,7 +461,8 @@ def build_primary_sources_audit():
                 "arxiv": "1605.08418v2",
                 "citation": "H. Noad et al., Phys. Rev. B 94, 174516 (2016)",
                 "checked_items": [
-                    "Dielectric anisotropy eps_a~25000, eps_c~11000 -> LST omega_Eu/omega_A2u = 0.6633, Fang-Howard z0 ratio = 1.1466 (geom) / 1.1157 (avg)",
+                    "Sec. III (p. 5) & Appendix F Fig. 9 (p. 12): [100]/[010] vs ~45 deg orientation argument credited to Noad et al. (2016) as background supporting in-domain enhancement",
+                    "Dielectric anisotropy eps_a~25000, eps_c~11000: out-of-plane eps_perp^Z=eps_c, eps_perp^XY=eps_a -> Fang-Howard z0_Z/z0_XY = (11/25)^(1/3) = 0.7606 (n3D_eff ratio 1.3148); in-plane eps_par^Z=eps_a vs eps_par^XY=sqrt(eps_a*eps_c) or (eps_a+eps_c)/2 (p. 7); LST omega_Eu/omega_A2u = 0.6633",
                     "Scanning SQUID pickup loop 3 um / xi_GL~100 nm PSF contrast of 8 nm wall vs 20 um domain = 0.00213 (<0.003)",
                 ],
             },
@@ -453,7 +470,7 @@ def build_primary_sources_audit():
                 "arxiv": "2005.00514",
                 "citation": "S. Hameed et al., Nature Materials 21, 54 (2022)",
                 "checked_items": [
-                    "Methods Eqs. (1)-(3) (pp. 16-18): complex edge-dislocation strain field with lambda1=-5e3 meV^2, lambda2=-2e4 meV^2, omega_T=2 meV reproduced in C++17",
+                    "Methods Eqs. (2)-(3) (pp. 16-18): complex edge-dislocation strain field with lambda1=-5e3 meV^2, lambda2=-2e4 meV^2, omega_T=2 meV reproduced in C++17 for dimensionless r_min and distinct softened areas (single dislocation vs converged wall per-period cell vs 17-dipole finite patch); no quantitative dTc/Tc claim (model-dependent per p. 18)",
                 ],
             },
         ],
@@ -515,14 +532,14 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     certs = {
-        "schema": "pc2234-analytic-certs/1",
+        "schema": "pc2234-analytic-certs/2",
         "sympy_version": sp.__version__,
         "arb_backend": ARB_BACKEND,
         "precision_dps": 80,
-        "theorem1_sapriel": theorem1_sapriel_angles(),
-        "theorem2_morozovska_and_pt": theorem2_morozovska_audit_and_poschl_teller(),
-        "theorem3_scgl_dilution": theorem3_scgl_dilution_bounds(),
-        "theorem4_interior_and_eq5": theorem4_interior_and_eq5_audit(),
+        "background_sapriel_and_noad_fig9": theorem1_sapriel_angles(),
+        "theorem1_lgd_audit_and_pt": theorem2_morozovska_audit_and_poschl_teller(),
+        "theorem2_scgl_dilution": theorem3_scgl_dilution_bounds(),
+        "theorem3_interior_and_eq5": theorem4_interior_and_eq5_audit(),
     }
     (out_dir / "analytic_certs.json").write_text(
         json.dumps(certs, indent=2, sort_keys=True) + "\n", encoding="utf-8"
